@@ -43,6 +43,10 @@
   input[type=text],input[type=number]{width:100%;padding:14px;background:var(--input);border:1px solid var(--input-border);border-radius:12px;color:var(--text);font-size:17px;outline:none}
   input:focus{border-color:var(--accent)}
   .grid{display:grid;grid-template-columns:1fr 90px 56px;gap:10px;margin-top:10px}
+  .labels-row{margin-top:12px;font-size:13px;color:var(--label);font-weight:700}
+  .labels-row span{text-align:center}
+  .edit{background:transparent;font-size:19px;padding:4px}
+  #cancelEdit{display:none;width:100%;margin-top:10px;padding:12px;background:var(--btn-soft);color:var(--code-btn-text);font-weight:700}
   .add{background:var(--accent);color:var(--accent-text);font-size:26px;font-weight:800}
   .hint{font-size:13px;color:var(--muted);line-height:1.7;margin-top:10px}
   .hint b{color:var(--accent2)}
@@ -99,12 +103,15 @@
   <section class="card">
     <div class="label">AGGIUNGI PRODOTTO · المنتج</div>
     <input id="name" type="text" placeholder="Nome prodotto… / اسم المنتج">
+    <div class="grid labels-row"><span>السعر €</span><span>الكمية</span><span></span></div>
     <div class="grid">
-      <input id="price" type="text" inputmode="decimal" autocomplete="off" placeholder="€ 0,50" dir="ltr">
+      <input id="price" type="text" inputmode="numeric" autocomplete="off" placeholder="€ 0,50" dir="ltr">
       <input id="qty" type="number" inputmode="numeric" min="1" step="1" value="1" dir="ltr">
       <button class="add" id="addBtn">+</button>
     </div>
+    <div class="hint">اكتب أرقام السعر بس من غير علامة: <b>50</b> يعني 0,50 و<b>149</b> يعني 1,49 و<b>1200</b> يعني 12,00</div>
     <div class="hint" id="priceHint"></div>
+    <button id="cancelEdit" type="button">إلغاء التعديل</button>
   </section>
 
   <div id="list"></div>
@@ -132,6 +139,7 @@ let cart=JSON.parse(localStorage.getItem('bt_cart')||'[]');
 let catalog=JSON.parse(localStorage.getItem('bt_catalog')||'{}'); // barcode -> {name,price,image,updated}
 let limit=parseMoney(localStorage.getItem('bt_limit')||'100');if(isNaN(limit))limit=100;
 let currentCode='', currentImage='';
+let editingIndex=-1;
 let pending=JSON.parse(localStorage.getItem('bt_pending')||'[]'); // barcodes added offline, to enrich when back online
 $('limit').value=limit;
 
@@ -162,13 +170,28 @@ function render(){
       <div class="info"><div class="name">${i.name}</div>
       <div class="sub">${eur(i.price)} × ${i.qty} = ${eur(i.price*i.qty)}</div></div>
       <div class="qty"><button onclick="chg(${idx},-1)">−</button><span>${i.qty}</span><button onclick="chg(${idx},1)">+</button></div>
+      <button class="edit" onclick="editItem(${idx})" aria-label="تعديل السعر">✏️</button>
       <button class="del" onclick="del(${idx})" aria-label="حذف">🗑️</button>
     </div>`).join('')
     :'<div class="empty">السلة فاضية.<br>امسح أول منتج وابدأ 👆</div>';
   save();
 }
 window.chg=(idx,d)=>{cart[idx].qty+=d;if(cart[idx].qty<1)cart.splice(idx,1);render();};
-window.del=idx=>{cart.splice(idx,1);render();};
+window.del=idx=>{if(editingIndex===idx)cancelEdit();cart.splice(idx,1);render();};
+window.editItem=idx=>{
+  const i=cart[idx];if(!i)return;
+  editingIndex=idx;currentCode=i.code||'';currentImage=i.image||'';
+  $('name').value=i.name;$('price').value=i.price.toFixed(2).replace('.',',');$('qty').value=i.qty;
+  $('addBtn').textContent='✓';$('cancelEdit').style.display='block';
+  $('priceHint').innerHTML='بتعدّل <b>'+i.name+'</b> — غيّر السعر ودوس ✓، والسعر الجديد هيتحفظ للمنتج ده بعد كده.';
+  $('name').scrollIntoView({behavior:'smooth',block:'center'});$('price').focus();$('price').select();
+};
+function cancelEdit(){
+  editingIndex=-1;currentCode='';currentImage='';
+  $('name').value='';$('price').value='';$('qty').value=1;$('priceHint').textContent='';
+  $('addBtn').textContent='+';$('cancelEdit').style.display='none';
+}
+$('cancelEdit').onclick=cancelEdit;
 $('limit').addEventListener('change',e=>{const v=parseMoney(e.target.value);limit=isNaN(v)?0:v;e.target.value=String(limit).replace('.',',');render();});
 
 function addToCart(name,price,qty,code,image){
@@ -182,6 +205,13 @@ $('addBtn').onclick=()=>{
   const name=$('name').value.trim(),price=parseMoney($('price').value),qty=Math.max(1,parseInt($('qty').value)||1);
   if(!name)return toast('اكتب اسم المنتج أو امسح الكود الأول');
   if(!(price>=0)||isNaN(price))return toast('اكتب السعر من بطاقة الرف — أول مرة بس، وبعدها هيفتكره');
+  if(editingIndex>=0&&cart[editingIndex]){
+    const i=cart[editingIndex];
+    i.name=name;i.price=price;i.qty=qty;
+    if(i.code)catalog[i.code]={name,price,image:i.image||'',updated:new Date().toISOString().slice(0,10)};
+    render();toast('اتصلّح: '+name+' — '+eur(price)+(i.code?' · والسعر المحفوظ اتحدّث ✓':''));
+    cancelEdit();return;
+  }
   addToCart(name,price,qty,currentCode,currentImage);
   if(currentCode&&!navigator.onLine&&!pending.includes(currentCode)){pending.push(currentCode);save();}
   toast('اتضاف: '+name+' — '+eur(price)+(currentCode?' · السعر اتحفظ للمرة الجاية ✓':''));
@@ -251,6 +281,12 @@ async function lookup(code){
   }catch(e){}
   $('price').focus();
 }
+function formatCents(v){
+  const digits=String(v||'').replace(/[^0-9]/g,'').replace(/^0+(?=\d)/,'');
+  if(!digits)return '';
+  return (parseInt(digits,10)/100).toFixed(2).replace('.',',');
+}
+$('price').addEventListener('input',e=>{e.target.value=formatCents(e.target.value);});
 $('price').addEventListener('blur',e=>{const v=parseMoney(e.target.value);if(!isNaN(v))e.target.value=v.toFixed(2).replace('.',',');});
 $('lookupBtn').onclick=()=>lookup($('code').value);
 $('code').addEventListener('keydown',e=>{if(e.key==='Enter')lookup($('code').value);});
