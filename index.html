@@ -394,7 +394,7 @@ function parseWeighted(code){
 }
 function catalogKey(code){const w=parseWeighted(code);return w?w.key:code;}
 function remember(code,name,price,image,confirmed){
-  if(!code||parseWeighted(code))return; // weighed: nothing is remembered — name comes from the label/builtin, price from the barcode
+  if(!code||parseWeighted(code))return; // weighed: nothing is remembered — name is read from the label photo each time, price from the barcode
   const prev=catalog[code];
   catalog[code]={name,price,image:image||(prev?prev.image:''),
     updated:confirmed||!prev?localDate():(prev.updated||localDate())};
@@ -521,7 +521,14 @@ $('lookupBtn').onclick=()=>lookup($('code').value);
 $('code').addEventListener('keydown',e=>{if(e.key==='Enter')lookup($('code').value);});
 
 let stream=null,scanning=false,scanTimer=null,scanStarting=false,scanSession=0;
-let lastLabelPhoto=null,ocrWorker=null;
+let lastLabelPhoto=null,ocrWorker=null,ocrWorkerPromise=null;
+function getOcrWorker(){ // one shared worker; warm-up and label reading never create two
+  if(ocrWorker)return Promise.resolve(ocrWorker);
+  if(!ocrWorkerPromise)ocrWorkerPromise=Tesseract.createWorker('ita')
+    .then(w=>{ocrWorker=w;return w;})
+    .catch(e=>{ocrWorkerPromise=null;throw e;}); // failed load (offline) may retry when back online
+  return ocrWorkerPromise;
+}
 function extractLabelName(text){
   const skip=/coop|filadelfia|peso|prezzo|importo|tara|netto|scadenza|lotto|confezionato|vendita|€|\bkg\b|\bg\b/i;
   const lines=String(text||'').split(/\n+/).map(s=>s.replace(/[^A-Za-zÀ-ÿ' ]/g,' ').replace(/\s+/g,' ').trim())
@@ -558,7 +565,7 @@ function ocrScore(text){
 }
 async function readLabelName(photo){
   if(!window.Tesseract)throw new Error('ocr-not-loaded');
-  if(!ocrWorker)ocrWorker=await Tesseract.createWorker('ita');
+  await getOcrWorker();
   let best={name:'',score:-Infinity};
   for(const deg of [0,180,90,270]){ // sticker may be upside down or sideways
     const img=deg?await rotatePhoto(photo,deg):photo;
@@ -595,7 +602,12 @@ const scanCanvas=document.createElement('canvas');
 async function warmScanner(){ // download the decoder once while online so offline scanning works
   try{if(window.ZXingWASM&&ZXingWASM.prepareZXingModule)await ZXingWASM.prepareZXingModule();}catch(e){}
 }
-if(navigator.onLine)warmScanner();
+async function warmOcr(){ // download the label reader once while online, like the scanner,
+  try{if(window.Tesseract)await getOcrWorker();}catch(e){} // so the first weighed sticker in the store reads offline too
+}
+function warmEngines(){if(navigator.onLine){warmScanner();setTimeout(warmOcr,2500);}}
+warmEngines();
+window.addEventListener('online',warmEngines);
 
 $('scanBtn').onclick=async()=>{
   if(scanning||scanStarting){stopScan();return;}
@@ -680,16 +692,59 @@ $('undoBtn').onclick=()=>{
   if(!undoStack.length)return;
   cancelEdit();const s=JSON.parse(undoStack.pop());cart=s.cart;shoppingList=s.shoppingList;history=s.history;catalog=s.catalog;render();toast('رجعنا خطوة لورا ↩️');
 };
-$('finishBtn').onclick=()=>{
+function receiptImage(items,total){
+  const W=820,rowH=54,headH=190,footH=170;
+  const c=document.createElement('canvas');c.width=W;c.height=headH+items.length*rowH+footH;
+  const x=c.getContext('2d');
+  x.fillStyle='#ffffff';x.fillRect(0,0,W,c.height);
+  x.fillStyle='#0b1e3a';x.fillRect(0,0,W,120);
+  x.fillStyle='#e8b64c';x.font='bold 44px -apple-system,Arial';x.textAlign='center';
+  x.fillText('🛒 Budget Tracker',W/2,62);
+  x.fillStyle='#ffffff';x.font='28px -apple-system,Arial';
+  x.fillText(new Date().toLocaleDateString('it-IT')+' · Limite '+eur(limit),W/2,102);
+  let y=headH;
+  x.font='30px -apple-system,Arial';
+  for(const i of items){
+    x.fillStyle='#17233a';x.textAlign='left';
+    let name=i.name+(i.qty>1?' ×'+i.qty:'');
+    while(x.measureText(name).width>W-230&&name.length>4)name=name.slice(0,-2);
+    x.fillText(name,36,y);
+    x.textAlign='right';x.fillStyle='#0b1e3a';x.font='bold 30px -apple-system,Arial';
+    x.fillText(eur(i.price*i.qty),W-36,y);
+    x.font='30px -apple-system,Arial';
+    x.strokeStyle='#e3e8f2';x.beginPath();x.moveTo(36,y+18);x.lineTo(W-36,y+18);x.stroke();
+    y+=rowH;
+  }
+  x.fillStyle='#0b1e3a';x.font='bold 42px -apple-system,Arial';x.textAlign='left';
+  x.fillText('Totale',36,y+58);
+  x.textAlign='right';x.fillText(eur(total),W-36,y+58);
+  const remain=limit-total;
+  x.font='30px -apple-system,Arial';x.fillStyle=remain>=0?'#1a7f4b':'#c0392b';
+  x.fillText(remain>=0?('Rimane '+eur(remain)):('Oltre di '+eur(-remain)),W-36,y+108);
+  return new Promise(res=>c.toBlob(res,'image/jpeg',0.88));
+}
+$('finishBtn').onclick=async()=>{
   if(!cart.length)return toast('السلة فاضية — مفيش تسوقة تتحفظ');
-  const total=cart.reduce((s,i)=>s+i.price*i.qty,0);
-  const count=cart.reduce((s,i)=>s+i.qty,0);
-  if(!confirm('تنهي التسوقة بمجموع '+eur(total)+' وتبدأ سلة جديدة؟'))return;
+  const items=cart.map(i=>({...i}));
+  const total=items.reduce((s,i)=>s+i.price*i.qty,0);
+  const count=items.reduce((s,i)=>s+i.qty,0);
+  if(!confirm('تنهي التسوقة بمجموع '+eur(total)+' وتحفظها صورة وتبدأ سلة جديدة؟'))return;
+  const blob=await receiptImage(items,total);
+  const file=new File([blob],'shopping-'+localDate()+'.jpg',{type:'image/jpeg'});
+  let saved=false;
+  if(navigator.canShare&&navigator.canShare({files:[file]})){
+    try{await navigator.share({files:[file],title:'قائمة التسوق'});saved=true;}
+    catch(e){if(e&&e.name==='AbortError')return toast('ما اتحفظتش الصورة — السلة زي ما هي');}
+  }
+  if(!saved){
+    const a=document.createElement('a');a.href=URL.createObjectURL(blob);a.download=file.name;a.click();
+    setTimeout(()=>URL.revokeObjectURL(a.href),4000);
+  }
   snapshot();
   history.unshift({date:localDate(),total:Math.round(total*100)/100,count,
-    items:cart.filter(i=>!parseWeighted(i.code)).map(i=>({name:i.name,price:i.price,qty:i.qty}))});
+    items:items.filter(i=>!parseWeighted(i.code)).map(i=>({name:i.name,price:i.price,qty:i.qty}))});
   cancelEdit();cart=[];shoppingList=shoppingList.filter(i=>!i.done);render();
-  toast('خلصت التسوقة ✓ '+eur(total));
+  toast('خلصت التسوقة ✓ '+eur(total)+' — الصورة اتحفظت');
 };
 $('clearCart').onclick=()=>{if(confirm('تبدأ سلة جديدة من غير حفظ؟ أسعارك المحفوظة وقائمتك هيفضلوا زي ما هم.')){snapshot();cancelEdit();cart=[];render();}};
 $('exportBtn').onclick=()=>{
