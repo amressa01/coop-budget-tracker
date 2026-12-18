@@ -105,11 +105,10 @@
     <input id="name" type="text" placeholder="Nome prodotto… / اسم المنتج">
     <div class="grid labels-row"><span>السعر €</span><span>الكمية</span><span></span></div>
     <div class="grid">
-      <input id="price" type="text" inputmode="numeric" autocomplete="off" placeholder="€ 0,50" dir="ltr">
+      <input id="price" type="text" inputmode="decimal" autocomplete="off" placeholder="€ 0,50" dir="ltr">
       <input id="qty" type="number" inputmode="numeric" min="1" step="1" value="1" dir="ltr">
       <button class="add" id="addBtn">+</button>
     </div>
-    <div class="hint">اكتب أرقام السعر بس من غير علامة: <b>50</b> يعني 0,50 و<b>149</b> يعني 1,49 و<b>1200</b> يعني 12,00</div>
     <div class="hint" id="priceHint"></div>
     <button id="cancelEdit" type="button">إلغاء التعديل</button>
   </section>
@@ -281,12 +280,6 @@ async function lookup(code){
   }catch(e){}
   $('price').focus();
 }
-function formatCents(v){
-  const digits=String(v||'').replace(/[^0-9]/g,'').replace(/^0+(?=\d)/,'');
-  if(!digits)return '';
-  return (parseInt(digits,10)/100).toFixed(2).replace('.',',');
-}
-$('price').addEventListener('input',e=>{e.target.value=formatCents(e.target.value);});
 $('price').addEventListener('blur',e=>{const v=parseMoney(e.target.value);if(!isNaN(v))e.target.value=v.toFixed(2).replace('.',',');});
 $('lookupBtn').onclick=()=>lookup($('code').value);
 $('code').addEventListener('keydown',e=>{if(e.key==='Enter')lookup($('code').value);});
