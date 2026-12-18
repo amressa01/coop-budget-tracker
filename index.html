@@ -109,6 +109,10 @@
   [data-tab-panel]{display:none}
   [data-tab-panel].show{display:block}
   #list.show{display:block}
+
+  .actions.show{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-top:14px}
+  .actions button{width:100%;min-width:0;padding:15px 8px;font-size:15px;font-weight:700;text-align:center}
+  #finishBtn{grid-column:1/-1;order:-1;background:var(--accent);color:var(--accent-text);border-color:transparent;font-size:17px;padding:17px 8px}
 </style>
 </head>
 <body>
@@ -185,8 +189,10 @@
     <button id="undoBtn">↩️ تراجع عن آخر خطوة</button>
     <button id="finishBtn">✅ إنهاء التسوقة وحفظها</button>
     <button id="clearCart">🧾 سلة جديدة من غير حفظ</button>
+  </div>
+  <div class="actions" data-tab-panel="prices">
     <button id="exportBtn">⬇️ نسخة من أسعارك</button>
-    <button id="importBtn">⬆️ استرجع أسعارك من نسخة</button>
+    <button id="importBtn">⬆️ استرجع من نسخة</button>
     <input id="importFile" type="file" accept="application/json,.json" hidden>
   </div>
   <p class="hint" data-tab-panel="prices">منتجاتك المحفوظة: <b id="catalogCount">0</b> منتج على موبايلك. اللي بالقطعة بينزل اسمه وسعره مع بعض، والموزون بينزل اسمه وسعره من ملصق الوزن كل مرة. لو سعر منتج اتغيّر أو فيه عرض، عدّله قبل ما تدوس + وهيتحدّث المحفوظ.</p>
