@@ -113,6 +113,11 @@
   .actions.show{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-top:14px}
   .actions button{width:100%;min-width:0;padding:15px 8px;font-size:15px;font-weight:700;text-align:center}
   #finishBtn{grid-column:1/-1;order:-1;background:var(--accent);color:var(--accent-text);border-color:transparent;font-size:17px;padding:17px 8px}
+
+  .top-tools{display:flex;gap:8px;margin-top:10px}
+  .top-tools select{flex:1;min-width:0;background:rgba(255,255,255,.16);color:var(--header-text);border:1px solid rgba(255,255,255,.35);border-radius:13px;padding:10px 12px;font-size:14px;font-weight:700;font-family:inherit}
+  .top-tools #undoBtn{flex:1;background:rgba(255,255,255,.16);color:var(--header-text);border:1px solid rgba(255,255,255,.35);border-radius:13px;padding:10px 12px;font-size:14px;font-weight:800}
+  #finishBtn{grid-column:auto;order:0;font-size:15px;padding:15px 8px}
 </style>
 </head>
 <body>
@@ -129,10 +134,13 @@
     <button type="button" data-tab-btn="list">📝 قائمتي<span class="badge" id="listBadge" hidden></span></button>
     <button type="button" data-tab-btn="prices">💶 أسعارك</button>
   </nav>
-  <div class="themes" role="group" aria-label="منظومة الألوان">
-    <button type="button" data-theme-btn="night">🌙 أزرق ليلي</button>
-    <button type="button" data-theme-btn="day">☀️ نهاري فاتح</button>
-    <button type="button" data-theme-btn="red">🛒 أحمر دافئ</button>
+  <div class="top-tools">
+    <select id="themeSelect" aria-label="منظومة الألوان">
+      <option value="night">🎨 🌙 أزرق ليلي</option>
+      <option value="day">🎨 ☀️ نهاري فاتح</option>
+      <option value="red">🎨 🛒 أحمر دافئ</option>
+    </select>
+    <button type="button" id="undoBtn">↩️ تراجع</button>
   </div>
 </header>
 
@@ -186,13 +194,10 @@
   </section>
 
   <div class="actions show" data-tab-panel="shop">
-    <button id="undoBtn">↩️ تراجع عن آخر خطوة</button>
     <button id="finishBtn">✅ إنهاء التسوقة وحفظها</button>
     <button id="clearCart">🧾 سلة جديدة من غير حفظ</button>
-  </div>
-  <div class="actions" data-tab-panel="prices">
     <button id="exportBtn">⬇️ نسخة من أسعارك</button>
-    <button id="importBtn">⬆️ استرجع من نسخة</button>
+    <button id="importBtn">⬆️ استرجع أسعارك من نسخة</button>
     <input id="importFile" type="file" accept="application/json,.json" hidden>
   </div>
   <p class="hint" data-tab-panel="prices">منتجاتك المحفوظة: <b id="catalogCount">0</b> منتج على موبايلك. اللي بالقطعة بينزل اسمه وسعره مع بعض، والموزون بينزل اسمه وسعره من ملصق الوزن كل مرة. لو سعر منتج اتغيّر أو فيه عرض، عدّله قبل ما تدوس + وهيتحدّث المحفوظ.</p>
@@ -600,12 +605,9 @@ function applyTheme(name){
   try{localStorage.setItem('bt_theme',name);}catch(e){}
   const meta=document.querySelector('meta[name="theme-color"]');
   if(meta)meta.setAttribute('content',THEME_COLORS[name]);
-  document.querySelectorAll('[data-theme-btn]').forEach(b=>{
-    const on=b.dataset.themeBtn===name;
-    b.classList.toggle('active',on);b.setAttribute('aria-pressed',on);
-  });
+  const sel=$('themeSelect');if(sel)sel.value=name;
 }
-document.querySelectorAll('[data-theme-btn]').forEach(b=>b.onclick=()=>applyTheme(b.dataset.themeBtn));
+$('themeSelect').onchange=e=>applyTheme(e.target.value);
 applyTheme(document.documentElement.dataset.theme||'night');
 render();showTab(activeTab);enrichPending();
 </script>

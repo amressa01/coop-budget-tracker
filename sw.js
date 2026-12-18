@@ -1,5 +1,5 @@
 // Budget Tracker — offline shell. Bump VERSION to ship an update.
-const VERSION = 'bt-v13';
+const VERSION = 'bt-v14';
 const SHELL = [
   './',
   './index.html',
