@@ -221,7 +221,8 @@ function loadJSON(key,fallback){try{const v=JSON.parse(localStorage.getItem(key)
 const validPrice=v=>Number.isFinite(v)&&v>=0;
 let cart=(Array.isArray(loadJSON('bt_cart',[]))?loadJSON('bt_cart',[]):[])
   .filter(i=>i&&typeof i.name==='string'&&i.name&&validPrice(i.price)&&Number.isFinite(i.qty)&&i.qty>=1)
-  .map(i=>({name:i.name,price:i.price,qty:Math.floor(i.qty),code:typeof i.code==='string'?i.code:'',image:typeof i.image==='string'?i.image:''}));
+  .map(i=>({name:i.name,price:i.price,qty:Math.floor(i.qty),code:typeof i.code==='string'?i.code:'',image:typeof i.image==='string'?i.image:''}))
+  .filter(i=>!/^2\d{12}$/.test(i.code)); // weighed products are never kept in memory
 let catalog={}; // barcode -> {name,price,image,updated}. Weighed products are NEVER stored here.
 {const raw=loadJSON('bt_catalog',{});
  if(raw&&typeof raw==='object'&&!Array.isArray(raw))
@@ -248,7 +249,7 @@ if('serviceWorker' in navigator)navigator.serviceWorker.register('sw.js').catch(
 if(navigator.storage&&navigator.storage.persist)navigator.storage.persist().catch(()=>{});
 
 let saveWarned=false;
-function save(){try{localStorage.setItem('bt_cart',JSON.stringify(cart));localStorage.setItem('bt_catalog',JSON.stringify(catalog));localStorage.setItem('bt_limit',String(limit));localStorage.setItem('bt_pending',JSON.stringify(pending));localStorage.setItem('bt_shopping',JSON.stringify(shoppingList));localStorage.setItem('bt_history',JSON.stringify(history));}
+function save(){try{localStorage.setItem('bt_cart',JSON.stringify(cart.filter(i=>!parseWeightedSafe(i.code))));localStorage.setItem('bt_catalog',JSON.stringify(catalog));localStorage.setItem('bt_limit',String(limit));localStorage.setItem('bt_pending',JSON.stringify(pending));localStorage.setItem('bt_shopping',JSON.stringify(shoppingList));localStorage.setItem('bt_history',JSON.stringify(history));}
 catch(e){if(!saveWarned){saveWarned=true;setTimeout(()=>toast('⚠️ ذاكرة الموبايل ممتلئة — التطبيق شغال لكن الحفظ متعطل'),50);}}}
 function snapshot(){undoStack.push(JSON.stringify({cart,shoppingList,history,catalog}));if(undoStack.length>30)undoStack.shift();}
 function toast(msg){const t=$('toast');t.textContent=msg;t.style.display='block';clearTimeout(t._h);t._h=setTimeout(()=>t.style.display='none',3800);}
@@ -392,7 +393,6 @@ function parseWeighted(code){
   return {key:'w:'+m[1],plu:m[1],price:parseInt(m[2],10)/100};
 }
 function catalogKey(code){const w=parseWeighted(code);return w?w.key:code;}
-const BUILTIN_WEIGHED_NAMES={'160561':'Ricotta in bicchiere','160469':'Bergader Rettangolare'}; // names printed on scale labels Amr showed us; not user memory
 function remember(code,name,price,image,confirmed){
   if(!code||parseWeighted(code))return; // weighed: nothing is remembered — name comes from the label/builtin, price from the barcode
   const prev=catalog[code];
@@ -463,12 +463,6 @@ async function lookup(code){
   $('name').value='';$('price').value='';$('qty').value=1;$('priceHint').textContent='';
   const weighed=parseWeighted(code);
   if(weighed){ // price inside the barcode; name must be present before it enters the cart
-    const builtinName=BUILTIN_WEIGHED_NAMES[weighed.plu];
-    if(builtinName){
-      addToCart(builtinName,weighed.price,1,code,'');
-      currentCode='';$('code').value='';
-      return toast('⚖️ '+builtinName+' — '+eur(weighed.price)+' (الاسم والسعر من ملصق الوزن)');
-    }
     $('name').value='';$('price').value=weighed.price.toFixed(2).replace('.',',');$('qty').value=1;
     $('priceHint').innerHTML='⚖️ منتج بالوزن: السعر <b>'+eur(weighed.price)+'</b> اتقرأ من الباركود. اكتب <b>اسم المنتج</b> زي ما هو على الملصق ودوس + — الاسم لازم يظهر في السلة، والمنتج الموزون مش بيتحفظ في الذاكرة.';
     $('status').textContent='ملصق وزن — السعر جاهز، اكتب اسم المنتج عشان يتضاف باسمه.';
