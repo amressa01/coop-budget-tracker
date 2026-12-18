@@ -7,15 +7,15 @@
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <meta name="apple-mobile-web-app-title" content="Budget Tracker">
-<script>try{document.documentElement.dataset.theme=localStorage.getItem("bt_theme")||"night"}catch(e){}</script>
+<script>try{var _t=localStorage.getItem("bt_theme")||"night";document.documentElement.dataset.theme=_t==="coop"?"red":_t}catch(e){}</script>
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="apple-touch-icon" href="icon-192.png">
-<title>Budget Tracker — Coop Filadelfia</title>
+<title>Budget Tracker — تطبيق التسوق والميزانية</title>
 <script src="https://cdn.jsdelivr.net/npm/zxing-wasm@2.2.4/dist/iife/reader/index.js"></script>
 <style>
   :root,[data-theme="night"]{--bg:#050b16;--text:#eef4ff;--header-a:#16345c;--header-b:#0b1c33;--header-text:#eef4ff;--store:#8fb0d8;--card:#14243d;--border:#22385c;--input:#0a1830;--input-border:#2a4470;--muted:#9db8dc;--label:#8fb0d8;--accent:#2f7bff;--accent-text:#ffffff;--accent2:#f59e0b;--limit:#5ea8ff;--bar-track:#1c3355;--btn-soft:#1c3355;--btn-soft-text:#cfe2ff;--code-btn-text:#ffffff;--toast-bg:#f59e0b;--toast-text:#1a1200}
   [data-theme="day"]{--bg:#f2f6f4;--text:#10231c;--header-a:#0f766e;--header-b:#134e4a;--header-text:#ffffff;--store:#99f6e4;--card:#ffffff;--border:#d7e3de;--input:#eef4f1;--input-border:#b9cec6;--muted:#52706a;--label:#52706a;--accent:#0f766e;--accent-text:#ffffff;--accent2:#fbbf24;--limit:#5eead4;--bar-track:rgba(255,255,255,.28);--btn-soft:#e2e8f0;--btn-soft-text:#134e4a;--code-btn-text:#134e4a;--toast-bg:#134e4a;--toast-text:#ffffff}
-  [data-theme="coop"]{--bg:#faf3ec;--text:#2b1512;--header-a:#b91c1c;--header-b:#7f1d1d;--header-text:#ffffff;--store:#fecaca;--card:#ffffff;--border:#ecd9cf;--input:#fdf6ef;--input-border:#e3c8b8;--muted:#8a6a5f;--label:#8a6a5f;--accent:#dc2626;--accent-text:#ffffff;--accent2:#fbbf24;--limit:#fca5a5;--bar-track:rgba(255,255,255,.28);--btn-soft:#f3e2d3;--btn-soft-text:#7f1d1d;--code-btn-text:#7f1d1d;--toast-bg:#7f1d1d;--toast-text:#ffffff}
+  [data-theme="red"]{--bg:#faf3ec;--text:#2b1512;--header-a:#b91c1c;--header-b:#7f1d1d;--header-text:#ffffff;--store:#fecaca;--card:#ffffff;--border:#ecd9cf;--input:#fdf6ef;--input-border:#e3c8b8;--muted:#8a6a5f;--label:#8a6a5f;--accent:#dc2626;--accent-text:#ffffff;--accent2:#fbbf24;--limit:#fca5a5;--bar-track:rgba(255,255,255,.28);--btn-soft:#f3e2d3;--btn-soft-text:#7f1d1d;--code-btn-text:#7f1d1d;--toast-bg:#7f1d1d;--toast-text:#ffffff}
   *{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
   body{margin:0;font-family:-apple-system,system-ui,"Segoe UI",Tahoma,sans-serif;background:var(--bg);color:var(--text);padding-bottom:env(safe-area-inset-bottom)}
   header{background:linear-gradient(160deg,var(--header-a),var(--header-b) 70%);color:var(--header-text);padding:calc(18px + env(safe-area-inset-top)) 18px 18px;border-radius:0 0 22px 22px}
@@ -86,11 +86,26 @@
   .remain{font-size:15px}
   #net{font-size:12px;padding:4px 11px}
   .themes button{border-radius:12px;font-size:13px;padding:8px 4px}
+
+  .mini-row{display:flex;align-items:center;gap:10px;padding:10px 2px;border-bottom:1px solid var(--border)}
+  .mini-row:last-child{border-bottom:0}
+  .mini-row .grow{flex:1;min-width:0}
+  .mini-row .t{font-weight:700;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .mini-row .s{color:var(--muted);font-size:13px}
+  .mini-row.done .t{text-decoration:line-through;color:var(--muted)}
+  .icon-btn{background:var(--input);color:var(--text);border:1px solid var(--input-border);width:40px;height:40px;font-size:17px;flex:none}
+  .check{width:30px;height:30px;flex:none;font-size:16px;background:var(--input);color:var(--accent-text);border:1px solid var(--input-border)}
+  .done .check{background:var(--accent)}
+  .scan-tools{position:absolute;bottom:10px;right:10px;left:10px;display:flex;gap:8px;justify-content:center}
+  .scan-tools button{background:rgba(0,0,0,.55);color:#fff;padding:9px 16px;font-weight:700;border:1px solid rgba(255,255,255,.4)}
+  .actions{flex-wrap:wrap}
+  .actions button{min-width:45%}
+  button:disabled{opacity:.45}
 </style>
 </head>
 <body>
 <header>
-  <div class="store">COOP · FILADELFIA VV</div>
+  <div class="store">SHOPPING · BUDGET</div>
   <div class="row">
     <h1>🛒 Budget Tracker</h1>
     <div class="limit"><small>Limite €</small><br><input id="limit" type="text" inputmode="decimal" autocomplete="off" value="100"></div>
@@ -101,7 +116,7 @@
   <div class="themes" role="group" aria-label="منظومة الألوان">
     <button type="button" data-theme-btn="night">🌙 أزرق ليلي</button>
     <button type="button" data-theme-btn="day">☀️ نهاري فاتح</button>
-    <button type="button" data-theme-btn="coop">🛒 أحمر Coop</button>
+    <button type="button" data-theme-btn="red">🛒 أحمر دافئ</button>
   </div>
 </header>
 
@@ -109,12 +124,12 @@
   <section class="card">
     <div class="label">SCANSIONA · امسح الباركود</div>
     <button class="scan" id="scanBtn">📷 امسح كود المنتج</button>
-    <div id="reader"><video id="cam" playsinline muted></video><div class="frame"></div></div>
+    <div id="reader"><video id="cam" playsinline muted></video><div class="frame"></div><div class="scan-tools"><button type="button" id="torchBtn">🔦 فلاش</button><button type="button" id="zoomBtn">🔍 تقريب ×1</button></div></div>
     <div class="code-row">
       <input id="code" type="text" inputmode="numeric" placeholder="أو اكتب رقم الباركود…" dir="ltr">
       <button id="lookupBtn">ابحث</button>
     </div>
-    <div class="hint" id="status">الاسم والصورة بييجوا تلقائياً. السعر: أول مرة بس تكتبه، وبعدها التطبيق بيفتكره للمنتج ده في Coop Filadelfia وينزّله لوحده كل مرة.</div>
+    <div class="hint" id="status">الاسم والصورة بييجوا تلقائياً. السعر: أول مرة بس تكتبه، وبعدها التطبيق بيفتكره للمنتج ده وينزّله لوحده كل مرة.</div>
   </section>
 
   <section class="card">
@@ -132,8 +147,32 @@
 
   <div id="list"></div>
 
+  <section class="card">
+    <div class="label">قائمة التسوق · اكتبها قبل ما تنزل</div>
+    <div class="code-row" style="margin-top:0">
+      <input id="shopInput" type="text" placeholder="مثال: لبن، بيض، ريكوتا…">
+      <button id="shopAdd">ضيف</button>
+    </div>
+    <div id="shopList"></div>
+    <div class="hint" id="shopHint"></div>
+  </section>
+
+  <section class="card">
+    <div class="label">أسعارك المحفوظة · ابحث وعدّل</div>
+    <input id="catalogSearch" type="text" placeholder="ابحث باسم المنتج…">
+    <div id="catalogList"></div>
+  </section>
+
+  <section class="card">
+    <div class="label">تاريخ التسوقات</div>
+    <div class="hint" id="monthTotal" style="margin-top:0"></div>
+    <div id="historyList"></div>
+  </section>
+
   <div class="actions">
-    <button id="clearCart">🧾 سلة تسوق جديدة (مسح القائمة الحالية)</button>
+    <button id="undoBtn">↩️ تراجع عن آخر خطوة</button>
+    <button id="finishBtn">✅ إنهاء التسوقة وحفظها</button>
+    <button id="clearCart">🧾 سلة جديدة من غير حفظ</button>
     <button id="exportBtn">⬇️ نسخة من أسعارك</button>
     <button id="importBtn">⬆️ استرجع أسعارك من نسخة</button>
     <input id="importFile" type="file" accept="application/json,.json" hidden>
@@ -161,7 +200,10 @@ for(const k of Object.keys(catalog))if(k.startsWith('w:'))delete catalog[k];
 let limit=parseMoney(localStorage.getItem('bt_limit')||'100');if(isNaN(limit))limit=100;
 let currentCode='', currentImage='';
 let editingItem=null;
-let pending=JSON.parse(localStorage.getItem('bt_pending')||'[]'); // barcodes added offline, to enrich when back online
+let pending=JSON.parse(localStorage.getItem('bt_pending')||'[]');
+let shoppingList=JSON.parse(localStorage.getItem('bt_shopping')||'[]'); // [{text,done}]
+let history=JSON.parse(localStorage.getItem('bt_history')||'[]'); // [{date,total,count,items}]
+let undoStack=[]; // snapshots of cart before each change // barcodes added offline, to enrich when back online
 $('limit').value=limit;
 
 function netStatus(){
@@ -174,7 +216,8 @@ window.addEventListener('offline',netStatus);
 if('serviceWorker' in navigator)navigator.serviceWorker.register('sw.js').catch(()=>{});
 if(navigator.storage&&navigator.storage.persist)navigator.storage.persist().catch(()=>{});
 
-function save(){localStorage.setItem('bt_cart',JSON.stringify(cart));localStorage.setItem('bt_catalog',JSON.stringify(catalog));localStorage.setItem('bt_limit',String(limit));localStorage.setItem('bt_pending',JSON.stringify(pending));}
+function save(){localStorage.setItem('bt_cart',JSON.stringify(cart));localStorage.setItem('bt_catalog',JSON.stringify(catalog));localStorage.setItem('bt_limit',String(limit));localStorage.setItem('bt_pending',JSON.stringify(pending));localStorage.setItem('bt_shopping',JSON.stringify(shoppingList));localStorage.setItem('bt_history',JSON.stringify(history));}
+function snapshot(){undoStack.push(JSON.stringify(cart));if(undoStack.length>30)undoStack.shift();}
 function toast(msg){const t=$('toast');t.textContent=msg;t.style.display='block';clearTimeout(t._h);t._h=setTimeout(()=>t.style.display='none',3800);}
 function render(){
   const total=cart.reduce((s,i)=>s+i.price*i.qty,0);
@@ -195,10 +238,77 @@ function render(){
       <button class="del" onclick="del(${idx})" aria-label="حذف">🗑️</button>
     </div>`).join('')
     :'<div class="empty">السلة فاضية.<br>امسح أول منتج وابدأ 👆</div>';
+  $('undoBtn').disabled=!undoStack.length;
+  renderShopping();renderCatalog();renderHistory();
   save();
 }
-window.chg=(idx,d)=>{const i=cart[idx];if(!i)return;i.qty+=d;if(i.qty<1){if(editingItem===i)cancelEdit();cart.splice(idx,1);}render();};
-window.del=idx=>{if(editingItem===cart[idx])cancelEdit();cart.splice(idx,1);render();};
+function renderShopping(){
+  const left=shoppingList.filter(i=>!i.done).length;
+  $('shopList').innerHTML=shoppingList.length?shoppingList.map((i,idx)=>`
+    <div class="mini-row ${i.done?'done':''}">
+      <button class="check" onclick="toggleShop(${idx})" aria-label="تم">${i.done?'✓':''}</button>
+      <div class="grow"><div class="t">${esc(i.text)}</div></div>
+      <button class="icon-btn" onclick="delShop(${idx})" aria-label="حذف">🗑️</button>
+    </div>`).join(''):'<div class="empty">القائمة فاضية — اكتب اللي ناوي تجيبه قبل ما تنزل.</div>';
+  $('shopHint').textContent=shoppingList.length?(left?('فاضل '+left+' من '+shoppingList.length+' — كل ما تمسح منتج من القائمة هيتعلم عليه لوحده.'):'خلصت القائمة كلها ✓'):'';
+}
+window.toggleShop=idx=>{shoppingList[idx].done=!shoppingList[idx].done;render();};
+window.delShop=idx=>{shoppingList.splice(idx,1);render();};
+$('shopAdd').onclick=addShopItem;
+$('shopInput').addEventListener('keydown',e=>{if(e.key==='Enter')addShopItem();});
+function addShopItem(){
+  const text=$('shopInput').value.trim();if(!text)return;
+  shoppingList.push({text,done:false});$('shopInput').value='';render();
+}
+function checkOffShopping(name){
+  const n=name.toLowerCase();
+  shoppingList.forEach(i=>{const t=i.text.trim().toLowerCase();if(t&&(n.includes(t)||t.includes(n)))i.done=true;});
+}
+function renderCatalog(){
+  const q=($('catalogSearch').value||'').trim().toLowerCase();
+  const entries=Object.entries(catalog).filter(([,v])=>!q||v.name.toLowerCase().includes(q))
+    .sort((a,b)=>a[1].name.localeCompare(b[1].name));
+  const now=Date.now();
+  $('catalogList').innerHTML=entries.length?entries.map(([code,v])=>{
+    const days=v.updated?Math.floor((now-new Date(v.updated+'T00:00:00').getTime())/86400000):null;
+    const stale=days!==null&&days>30;
+    return `<div class="mini-row">
+      ${v.image?`<img src="${esc(v.image)}" alt="" style="width:40px;height:40px;object-fit:cover;border-radius:9px;background:#fff">`:''}
+      <div class="grow"><div class="t">${esc(v.name)}</div>
+      <div class="s">${eur(v.price)} · آخر تحديث ${esc(v.updated||'—')}${stale?' · ⚠️ سعر قديم، أكّده من الرف':''}</div></div>
+      <button class="icon-btn" onclick="editCatalog('${code}')" aria-label="تعديل">✏️</button>
+      <button class="icon-btn" onclick="delCatalog('${code}')" aria-label="حذف">🗑️</button>
+    </div>`;}).join('')
+    :'<div class="empty">'+(q?'مفيش منتج بالاسم ده في أسعارك المحفوظة.':'لسه ما حفظتش أسعار — امسح منتج واكتب سعره أول مرة.')+'</div>';
+}
+$('catalogSearch').addEventListener('input',renderCatalog);
+window.editCatalog=code=>{
+  const v=catalog[code];if(!v)return;
+  const name=prompt('اسم المنتج:',v.name);if(name===null)return;
+  const price=parseMoney(prompt('السعر €:',v.price.toFixed(2).replace('.',',')));
+  if(!name.trim()||isNaN(price)||price<0)return toast('ما اتعدّلش حاجة — الاسم أو السعر مش سليم');
+  catalog[code]={...v,name:name.trim(),price,updated:new Date().toISOString().slice(0,10)};
+  render();toast('اتحدّث: '+name.trim()+' — '+eur(price));
+};
+window.delCatalog=code=>{
+  const v=catalog[code];if(!v)return;
+  if(confirm('تحذف «'+v.name+'» من أسعارك المحفوظة؟')){delete catalog[code];render();toast('اتحذف من الأسعار المحفوظة');}
+};
+function renderHistory(){
+  const ym=new Date().toISOString().slice(0,7);
+  const month=history.filter(x=>x.date.startsWith(ym));
+  const sum=month.reduce((s,x)=>s+x.total,0);
+  $('monthTotal').innerHTML=history.length?('صرفت الشهر ده <b>'+eur(sum)+'</b> في '+month.length+' تسوقة.'):'لسه ما حفظتش تسوقات — دوس «إنهاء التسوقة وحفظها» بعد ما تخلص.';
+  $('historyList').innerHTML=history.slice(0,12).map((x,idx)=>`
+    <div class="mini-row">
+      <div class="grow"><div class="t">${eur(x.total)}</div>
+      <div class="s">${esc(x.date)} · ${x.count} منتج</div></div>
+      <button class="icon-btn" onclick="delHistory(${idx})" aria-label="حذف">🗑️</button>
+    </div>`).join('');
+}
+window.delHistory=idx=>{if(confirm('تحذف التسوقة دي من التاريخ؟')){history.splice(idx,1);render();}};
+window.chg=(idx,d)=>{const i=cart[idx];if(!i)return;snapshot();i.qty+=d;if(i.qty<1){if(editingItem===i)cancelEdit();cart.splice(idx,1);}render();};
+window.del=idx=>{snapshot();if(editingItem===cart[idx])cancelEdit();cart.splice(idx,1);render();};
 window.editItem=idx=>{
   const i=cart[idx];if(!i)return;
   editingItem=i;currentCode=i.code||'';currentImage=i.image||'';
@@ -215,7 +325,7 @@ function cancelEdit(){
 $('cancelEdit').onclick=cancelEdit;
 $('limit').addEventListener('change',e=>{const v=parseMoney(e.target.value);limit=isNaN(v)?0:v;e.target.value=String(limit).replace('.',',');render();});
 
-// Coop weighed labels: EAN-13 starting with 2 = 2 + item code (6) + total price in cents (5) + check digit.
+// Weighed scale labels: EAN-13 starting with 2 = 2 + item code (6) + total price in cents (5) + check digit.
 // e.g. Ricotta label 2160561003051 -> item 160561, price 00305 = €3.05 (0.442kg x €6.90/kg).
 function parseWeighted(code){
   const m=/^2(\d{6})(\d{5})\d$/.exec(String(code||''));
@@ -223,12 +333,13 @@ function parseWeighted(code){
   return {key:'w:'+m[1],plu:m[1],price:parseInt(m[2],10)/100};
 }
 function catalogKey(code){const w=parseWeighted(code);return w?w.key:code;}
-const BUILTIN_WEIGHED_NAMES={'160561':'Ricotta in bicchiere'}; // names printed on Coop labels Amr showed us; not user memory
+const BUILTIN_WEIGHED_NAMES={'160561':'Ricotta in bicchiere'}; // names printed on scale labels Amr showed us; not user memory
 function remember(code,name,price,image){
   if(!code||parseWeighted(code))return; // weighed: nothing is remembered — name comes from the label/builtin, price from the barcode
   catalog[code]={name,price,image:image||'',updated:new Date().toISOString().slice(0,10)};
 }
 function addToCart(name,price,qty,code,image){
+  snapshot();checkOffShopping(name);
   const found=cart.find(i=>(code&&i.code===code)||(!code&&i.name===name&&i.price===price));
   if(found)found.qty+=qty;else cart.unshift({name,price,qty,code:code||'',image:image||''});
   remember(code,name,price,image);
@@ -240,6 +351,7 @@ $('addBtn').onclick=()=>{
   if(!name)return toast('اكتب اسم المنتج أو امسح الكود الأول');
   if(!(price>=0)||isNaN(price))return toast('اكتب السعر من بطاقة الرف — أول مرة بس، وبعدها هيفتكره');
   if(editingItem&&cart.includes(editingItem)){
+    snapshot();
     const i=editingItem;
     i.name=name;i.price=price;i.qty=qty;
     remember(i.code,name,price,i.image);
@@ -314,7 +426,7 @@ async function lookup(code){
   if(name){$('name').value=name;$('status').innerHTML='لقينا المنتج ✓ اكتب سعره من الرف <b>أول مرة بس</b> ودوس +.';}
   else{$('name').value='';$('name').focus();$('status').textContent='المنتج ده مش في قاعدة البيانات العامة — اكتب اسمه مرة واحدة، وبعدها هيتفتكر بالكود.';}
 
-  // Suggested price from crowdsourced Open Prices — never trusted as the Coop price.
+  // Suggested price from crowdsourced Open Prices — never trusted as the store price.
   $('priceHint').textContent='';
   try{
     const d=await fetchJSON(`https://prices.openfoodfacts.org/api/v1/prices?product_code=${code}&size=20`);
@@ -322,7 +434,7 @@ async function lookup(code){
     if(eurPrices.length){
       const p=eurPrices[0];
       $('price').value=p.price.toFixed(2).replace('.',',');
-      $('priceHint').innerHTML='سعر مقترح من مصدر خارجي: <b>'+eur(p.price)+'</b> ('+(p.date||'')+') — ده مش سعر Coop بالضرورة، أكّده من بطاقة الرف قبل الإضافة.';
+      $('priceHint').innerHTML='سعر مقترح من مصدر خارجي: <b>'+eur(p.price)+'</b> ('+(p.date||'')+') — ده مش سعر المحل بالضرورة، أكّده من بطاقة الرف قبل الإضافة.';
     }
   }catch(e){}
   $('price').focus();
@@ -355,6 +467,7 @@ $('scanBtn').onclick=async()=>{
   try{await video.play();}catch(e){}
   const track=stream.getVideoTracks()[0];
   try{await track.applyConstraints({advanced:[{focusMode:'continuous'}]});}catch(e){}
+  setupScanTools(track);
   scanning=true;$('scanBtn').textContent='⏹ وقّف الكاميرا';$('scanBtn').classList.add('stop');
   $('status').textContent='قرّب الباركود جوّه الإطار وثبّت إيدك ثانية…';
   const ctx=scanCanvas.getContext('2d',{willReadFrequently:true});
@@ -382,6 +495,25 @@ $('scanBtn').onclick=async()=>{
   };
   tick();
 };
+let torchOn=false,zoomLevel=1;
+function setupScanTools(track){
+  torchOn=false;zoomLevel=1;$('zoomBtn').textContent='🔍 تقريب ×1';$('torchBtn').textContent='🔦 فلاش';
+  const caps=track.getCapabilities?track.getCapabilities():{};
+  $('torchBtn').onclick=async()=>{
+    if(!caps.torch)return toast('الفلاش مش متاح من المتصفح على الجهاز ده');
+    try{torchOn=!torchOn;await track.applyConstraints({advanced:[{torch:torchOn}]});
+      $('torchBtn').textContent=torchOn?'🔦 اقفل الفلاش':'🔦 فلاش';}
+    catch(e){torchOn=false;toast('الفلاش ما اشتغلش على الجهاز ده');}
+  };
+  $('zoomBtn').onclick=async()=>{
+    if(!caps.zoom)return toast('التقريب مش متاح من المتصفح على الجهاز ده — قرّب الموبايل من الباركود');
+    const max=Math.min(caps.zoom.max||1,4);
+    zoomLevel=zoomLevel>=max?1:Math.min(max,zoomLevel+1);
+    try{await track.applyConstraints({advanced:[{zoom:zoomLevel}]});
+      $('zoomBtn').textContent='🔍 تقريب ×'+zoomLevel;}
+    catch(e){toast('التقريب ما اشتغلش على الجهاز ده');}
+  };
+}
 function stopScan(){
   scanning=false;clearTimeout(scanTimer);
   if(stream){stream.getTracks().forEach(t=>t.stop());stream=null;}
@@ -389,12 +521,27 @@ function stopScan(){
   $('scanBtn').textContent='📷 امسح كود المنتج';$('scanBtn').classList.remove('stop');
 }
 
-$('clearCart').onclick=()=>{if(confirm('تبدأ سلة تسوق جديدة؟ أسعارك المحفوظة هتفضل زي ما هي.')){cancelEdit();cart=[];render();}};
+$('undoBtn').onclick=()=>{
+  if(!undoStack.length)return;
+  cancelEdit();cart=JSON.parse(undoStack.pop());render();toast('رجعنا خطوة لورا ↩️');
+};
+$('finishBtn').onclick=()=>{
+  if(!cart.length)return toast('السلة فاضية — مفيش تسوقة تتحفظ');
+  const total=cart.reduce((s,i)=>s+i.price*i.qty,0);
+  const count=cart.reduce((s,i)=>s+i.qty,0);
+  if(!confirm('تنهي التسوقة وتحفظها في التاريخ بمجموع '+eur(total)+'؟'))return;
+  snapshot();
+  history.unshift({date:new Date().toISOString().slice(0,10),total:Math.round(total*100)/100,count,
+    items:cart.map(i=>({name:i.name,price:i.price,qty:i.qty}))});
+  cancelEdit();cart=[];shoppingList=shoppingList.filter(i=>!i.done);render();
+  toast('اتحفظت التسوقة ✓ '+eur(total));
+};
+$('clearCart').onclick=()=>{if(confirm('تبدأ سلة جديدة من غير حفظ؟ أسعارك المحفوظة وقائمتك هيفضلوا زي ما هم.')){snapshot();cancelEdit();cart=[];render();}};
 $('exportBtn').onclick=()=>{
   const out={};
   for(const [code,item] of Object.entries(catalog))if(!code.startsWith('w:'))out[code]=item; // weighed never stored/exported
   const blob=new Blob([JSON.stringify(out,null,2)],{type:'application/json'});
-  const a=document.createElement('a');a.href=URL.createObjectURL(blob);a.download='coop-filadelfia-prices.json';a.click();
+  const a=document.createElement('a');a.href=URL.createObjectURL(blob);a.download='shopping-prices.json';a.click();
   setTimeout(()=>URL.revokeObjectURL(a.href),4000);
 };
 $('importBtn').onclick=()=>$('importFile').click();
@@ -418,7 +565,7 @@ $('importFile').onchange=async e=>{
   render();
   toast(added+updated?`استرجعنا أسعارك ✓ ${added} منتج جديد و${updated} تحديث`:'ما لقيناش أسعار جديدة في الملف ده');
 };
-const THEME_COLORS={night:'#0b1626',day:'#134e4a',coop:'#7f1d1d'};
+const THEME_COLORS={night:'#0b1626',day:'#134e4a',red:'#7f1d1d'};
 function applyTheme(name){
   if(!THEME_COLORS[name])name='night';
   document.documentElement.dataset.theme=name;
