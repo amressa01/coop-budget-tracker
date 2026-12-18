@@ -1,5 +1,5 @@
 // Budget Tracker — offline shell. Bump VERSION to ship an update.
-const VERSION = 'bt-v14';
+const VERSION = 'bt-v15';
 const SHELL = [
   './',
   './index.html',
@@ -21,7 +21,7 @@ self.addEventListener('install', e => {
 
 self.addEventListener('activate', e => {
   e.waitUntil((async () => {
-    for (const key of await caches.keys()) if (key !== VERSION) await caches.delete(key);
+    for (const key of await caches.keys()) if (key.startsWith('bt-') && key !== VERSION) await caches.delete(key);
     await self.clients.claim();
   })());
 });
@@ -34,6 +34,7 @@ self.addEventListener('fetch', e => {
   if (e.request.mode === 'navigate') {
     // Fresh page when online, saved page when offline.
     e.respondWith(fetch(e.request).then(r => {
+      if (!r.ok) return caches.match('./index.html').then(hit => hit || r);
       const copy = r.clone();
       caches.open(VERSION).then(c => c.put('./index.html', copy));
       return r;

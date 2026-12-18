@@ -118,6 +118,7 @@
   .top-tools select{flex:1;min-width:0;background:rgba(255,255,255,.16);color:var(--header-text);border:1px solid rgba(255,255,255,.35);border-radius:13px;padding:10px 12px;font-size:14px;font-weight:700;font-family:inherit}
   .top-tools #undoBtn{flex:1;background:rgba(255,255,255,.16);color:var(--header-text);border:1px solid rgba(255,255,255,.35);border-radius:13px;padding:10px 12px;font-size:14px;font-weight:800}
   #finishBtn{grid-column:auto;order:0;font-size:15px;padding:15px 8px}
+  .tabs .badge[hidden]{display:none}
 </style>
 </head>
 <body>
@@ -131,8 +132,8 @@
   <div class="totals"><span>Totale: <b id="total">€0.00</b></span><span class="remain" id="remain">✓ Rimane €100.00</span></div>
   <nav class="tabs" role="tablist" aria-label="أقسام التطبيق">
     <button type="button" data-tab-btn="shop" class="on">🛒 التسوق<span class="badge" id="cartBadge" hidden></span></button>
-    <button type="button" data-tab-btn="list">📝 قائمتي<span class="badge" id="listBadge" hidden></span></button>
-    <button type="button" data-tab-btn="prices">💶 أسعارك</button>
+    <button type="button" data-tab-btn="list">📝 القائمة<span class="badge" id="listBadge" hidden></span></button>
+    <button type="button" data-tab-btn="prices">💶 الأسعار</button>
   </nav>
   <div class="top-tools">
     <select id="themeSelect" aria-label="منظومة الألوان">
@@ -216,16 +217,29 @@ function parseMoney(v){
   if(!/^\d*(\.\d*)?$/.test(s)||s===''||s==='.')return NaN;
   return parseFloat(s);
 }
-let cart=JSON.parse(localStorage.getItem('bt_cart')||'[]');
-let catalog=JSON.parse(localStorage.getItem('bt_catalog')||'{}'); // barcode -> {name,price,image,updated}. Weighed products are NEVER stored here.
-// Migration: earlier versions stored weighed entries — purge them completely, as agreed.
-for(const k of Object.keys(catalog))if(k.startsWith('w:'))delete catalog[k];
-let limit=parseMoney(localStorage.getItem('bt_limit')||'100');if(isNaN(limit))limit=100;
+function localDate(d=new Date()){return d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0');}
+function loadJSON(key,fallback){try{const v=JSON.parse(localStorage.getItem(key));return v??fallback;}catch(e){return fallback;}}
+const validPrice=v=>Number.isFinite(v)&&v>=0;
+let cart=(Array.isArray(loadJSON('bt_cart',[]))?loadJSON('bt_cart',[]):[])
+  .filter(i=>i&&typeof i.name==='string'&&i.name&&validPrice(i.price)&&Number.isFinite(i.qty)&&i.qty>=1)
+  .map(i=>({name:i.name,price:i.price,qty:Math.floor(i.qty),code:typeof i.code==='string'?i.code:'',image:typeof i.image==='string'?i.image:''}));
+let catalog={}; // barcode -> {name,price,image,updated}. Weighed products are NEVER stored here.
+{const raw=loadJSON('bt_catalog',{});
+ if(raw&&typeof raw==='object'&&!Array.isArray(raw))
+  for(const [code,v] of Object.entries(raw))
+   if(/^\d{8}$|^\d{12,13}$/.test(code)&&!parseWeightedSafe(code)&&v&&typeof v.name==='string'&&v.name&&validPrice(v.price))
+    catalog[code]={name:v.name,price:v.price,image:typeof v.image==='string'?v.image:'',updated:typeof v.updated==='string'?v.updated:''};}
+function parseWeightedSafe(code){return /^2\d{12}$/.test(String(code||''));}
+let limit=parseMoney(localStorage.getItem('bt_limit')||'100');if(isNaN(limit)||limit<0)limit=100;
 let currentCode='', currentImage='';
 let editingItem=null;
-let pending=JSON.parse(localStorage.getItem('bt_pending')||'[]');
-let shoppingList=JSON.parse(localStorage.getItem('bt_shopping')||'[]'); // [{text,done}]
-let history=JSON.parse(localStorage.getItem('bt_history')||'[]'); // [{date,total,count,items}]
+let pending=(Array.isArray(loadJSON('bt_pending',[]))?loadJSON('bt_pending',[]):[])
+  .map(x=>typeof x==='string'?{code:x,tries:0}:x)
+  .filter(x=>x&&/^\d{8,13}$/.test(x.code||''));
+let shoppingList=(Array.isArray(loadJSON('bt_shopping',[]))?loadJSON('bt_shopping',[]):[])
+  .filter(i=>i&&typeof i.text==='string'&&i.text).map(i=>({text:i.text,done:!!i.done}));
+let history=(Array.isArray(loadJSON('bt_history',[]))?loadJSON('bt_history',[]):[])
+  .filter(x=>x&&typeof x.date==='string'&&validPrice(x.total)&&Number.isFinite(x.count));
 let undoStack=[]; // snapshots of cart before each change // barcodes added offline, to enrich when back online
 $('limit').value=limit;
 
@@ -234,15 +248,17 @@ window.addEventListener('offline',()=>toast('أوفلاين — التطبيق �
 if('serviceWorker' in navigator)navigator.serviceWorker.register('sw.js').catch(()=>{});
 if(navigator.storage&&navigator.storage.persist)navigator.storage.persist().catch(()=>{});
 
-function save(){localStorage.setItem('bt_cart',JSON.stringify(cart));localStorage.setItem('bt_catalog',JSON.stringify(catalog));localStorage.setItem('bt_limit',String(limit));localStorage.setItem('bt_pending',JSON.stringify(pending));localStorage.setItem('bt_shopping',JSON.stringify(shoppingList));localStorage.setItem('bt_history',JSON.stringify(history));}
-function snapshot(){undoStack.push(JSON.stringify(cart));if(undoStack.length>30)undoStack.shift();}
+let saveWarned=false;
+function save(){try{localStorage.setItem('bt_cart',JSON.stringify(cart));localStorage.setItem('bt_catalog',JSON.stringify(catalog));localStorage.setItem('bt_limit',String(limit));localStorage.setItem('bt_pending',JSON.stringify(pending));localStorage.setItem('bt_shopping',JSON.stringify(shoppingList));localStorage.setItem('bt_history',JSON.stringify(history));}
+catch(e){if(!saveWarned){saveWarned=true;setTimeout(()=>toast('⚠️ ذاكرة الموبايل ممتلئة — التطبيق شغال لكن الحفظ متعطل'),50);}}}
+function snapshot(){undoStack.push(JSON.stringify({cart,shoppingList,history,catalog}));if(undoStack.length>30)undoStack.shift();}
 function toast(msg){const t=$('toast');t.textContent=msg;t.style.display='block';clearTimeout(t._h);t._h=setTimeout(()=>t.style.display='none',3800);}
-let activeTab=localStorage.getItem('bt_tab')||'shop';
+let activeTab=['shop','list','prices'].includes(localStorage.getItem('bt_tab'))?localStorage.getItem('bt_tab'):'shop';
 function showTab(tab){
   activeTab=tab;localStorage.setItem('bt_tab',tab);
   document.querySelectorAll('[data-tab-btn]').forEach(b=>b.classList.toggle('on',b.dataset.tabBtn===tab));
   document.querySelectorAll('[data-tab-panel]').forEach(el=>el.classList.toggle('show',el.dataset.tabPanel===tab));
-  if(tab!=='shop'&&scanning)stopScan();
+  if(tab!=='shop'&&(scanning||scanStarting))stopScan();
   window.scrollTo({top:0,behavior:'smooth'});
 }
 document.querySelectorAll('[data-tab-btn]').forEach(b=>b.onclick=()=>showTab(b.dataset.tabBtn));
@@ -293,9 +309,20 @@ function addShopItem(){
   const text=$('shopInput').value.trim();if(!text)return;
   shoppingList.push({text,done:false});$('shopInput').value='';render();
 }
+const SYNONYMS={'لبن':'latte','حليب':'latte','بيض':'uova','ريكوتا':'ricotta','خبز':'pane','عيش':'pane','جبن':'formaggio','جبنة':'formaggio','زبادي':'yogurt','سكر':'zucchero','دقيق':'farina','أرز':'riso','رز':'riso','مكرونة':'pasta','طماطم':'pomodor','بطاطس':'patate','بصل':'cipoll','ثوم':'aglio','لحم':'carne','فراخ':'pollo','دجاج':'pollo','سمك':'pesce','زيت':'olio','قهوة':'caff','شاي':'tè','ملح':'sale','زبدة':'burro','عصير':'succo','ماء':'acqua','مياه':'acqua','شوكولاتة':'cioccolato','بسكويت':'biscotti','تفاح':'mela','موز':'banana','برتقال':'arancia','ليمون':'limone','خيار':'cetriolo','جزر':'carota'};
+function normText(s){return s.toLowerCase().replace(/[إأآ]/g,'ا').replace(/ة/g,'ه').replace(/ى/g,'ي').trim();}
 function checkOffShopping(name){
-  const n=name.toLowerCase();
-  shoppingList.forEach(i=>{const t=i.text.trim().toLowerCase();if(t&&(n.includes(t)||t.includes(n)))i.done=true;});
+  const n=normText(name);let best=null,bestScore=0;
+  shoppingList.forEach(i=>{
+    if(i.done)return;
+    const t=normText(i.text);if(t.length<2)return;
+    let score=0;
+    if(n.includes(t)||t.includes(n))score=t.length;
+    const syn=SYNONYMS[t]||SYNONYMS[i.text.trim()];
+    if(syn&&n.includes(syn))score=Math.max(score,10);
+    if(score>bestScore){bestScore=score;best=i;}
+  });
+  if(best)best.done=true;
 }
 function renderCatalog(){
   const q=($('catalogSearch').value||'').trim().toLowerCase();
@@ -320,7 +347,7 @@ window.editCatalog=code=>{
   const name=prompt('اسم المنتج:',v.name);if(name===null)return;
   const price=parseMoney(prompt('السعر €:',v.price.toFixed(2).replace('.',',')));
   if(!name.trim()||isNaN(price)||price<0)return toast('ما اتعدّلش حاجة — الاسم أو السعر مش سليم');
-  catalog[code]={...v,name:name.trim(),price,updated:new Date().toISOString().slice(0,10)};
+  catalog[code]={...v,name:name.trim(),price,updated:localDate()};
   render();toast('اتحدّث: '+name.trim()+' — '+eur(price));
 };
 window.delCatalog=code=>{
@@ -328,11 +355,11 @@ window.delCatalog=code=>{
   if(confirm('تحذف «'+v.name+'» من أسعارك المحفوظة؟')){delete catalog[code];render();toast('اتحذف من الأسعار المحفوظة');}
 };
 function renderHistory(){
-  const ym=new Date().toISOString().slice(0,7);
+  const ym=localDate().slice(0,7);
   const month=history.filter(x=>x.date.startsWith(ym));
   const sum=month.reduce((s,x)=>s+x.total,0);
   $('monthTotal').innerHTML=history.length?('صرفت الشهر ده <b>'+eur(sum)+'</b> في '+month.length+' تسوقة.'):'لسه ما حفظتش تسوقات — دوس «إنهاء التسوقة وحفظها» بعد ما تخلص.';
-  $('historyList').innerHTML=history.slice(0,12).map((x,idx)=>`
+  $('historyList').innerHTML=history.map((x,idx)=>`
     <div class="mini-row">
       <div class="grow"><div class="t">${eur(x.total)}</div>
       <div class="s">${esc(x.date)} · ${x.count} منتج</div></div>
@@ -356,7 +383,7 @@ function cancelEdit(){
   $('addBtn').textContent='+';$('cancelEdit').style.display='none';
 }
 $('cancelEdit').onclick=cancelEdit;
-$('limit').addEventListener('change',e=>{const v=parseMoney(e.target.value);limit=isNaN(v)?0:v;e.target.value=String(limit).replace('.',',');render();});
+$('limit').addEventListener('change',e=>{const v=parseMoney(e.target.value);if(!isNaN(v)&&v>=0)limit=v;e.target.value=String(limit).replace('.',',');render();});
 
 // Weighed scale labels: EAN-13 starting with 2 = 2 + item code (6) + total price in cents (5) + check digit.
 // e.g. Ricotta label 2160561003051 -> item 160561, price 00305 = €3.05 (0.442kg x €6.90/kg).
@@ -367,15 +394,19 @@ function parseWeighted(code){
 }
 function catalogKey(code){const w=parseWeighted(code);return w?w.key:code;}
 const BUILTIN_WEIGHED_NAMES={'160561':'Ricotta in bicchiere'}; // names printed on scale labels Amr showed us; not user memory
-function remember(code,name,price,image){
+function remember(code,name,price,image,confirmed){
   if(!code||parseWeighted(code))return; // weighed: nothing is remembered — name comes from the label/builtin, price from the barcode
-  catalog[code]={name,price,image:image||'',updated:new Date().toISOString().slice(0,10)};
+  const prev=catalog[code];
+  catalog[code]={name,price,image:image||(prev?prev.image:''),
+    updated:confirmed||!prev?localDate():(prev.updated||localDate())};
 }
-function addToCart(name,price,qty,code,image){
+function addToCart(name,price,qty,code,image,confirmed){
   snapshot();checkOffShopping(name);
-  const found=cart.find(i=>(code&&i.code===code)||(!code&&i.name===name&&i.price===price));
-  if(found)found.qty+=qty;else cart.unshift({name,price,qty,code:code||'',image:image||''});
-  remember(code,name,price,image);
+  const weighed=code&&parseWeighted(code);
+  const found=weighed?null:cart.find(i=>(code&&i.code===code)||(!code&&i.name===name&&i.price===price));
+  if(found){found.qty+=qty;found.name=name;found.price=price;if(image)found.image=image;}
+  else cart.unshift({name,price,qty,code:code||'',image:image||''});
+  remember(code,name,price,image,confirmed);
   render();
 }
 
@@ -387,12 +418,12 @@ $('addBtn').onclick=()=>{
     snapshot();
     const i=editingItem;
     i.name=name;i.price=price;i.qty=qty;
-    remember(i.code,name,price,i.image);
+    remember(i.code,name,price,i.image,true);
     render();toast('اتصلّح: '+name+' — '+eur(price)+(i.code&&!parseWeighted(i.code)?' · والسعر المحفوظ اتحدّث ✓':''));
     cancelEdit();return;
   }
-  addToCart(name,price,qty,currentCode,currentImage);
-  if(currentCode&&!parseWeighted(currentCode)&&!navigator.onLine&&!pending.includes(currentCode)){pending.push(currentCode);save();}
+  addToCart(name,price,qty,currentCode,currentImage,true);
+  if(currentCode&&!parseWeighted(currentCode)&&!navigator.onLine&&!pending.some(x=>x.code===currentCode)){pending.push({code:currentCode,tries:0});save();}
   toast('اتضاف: '+name+' — '+eur(price)+(currentCode&&!parseWeighted(currentCode)?' · السعر اتحفظ للمرة الجاية ✓':''));
   $('name').value='';$('price').value='';$('qty').value=1;$('code').value='';currentCode='';currentImage='';$('priceHint').textContent='';
 };
@@ -404,26 +435,39 @@ async function fetchJSON(url){
 }
 async function enrichPending(){ // when back online: fetch photos for products added offline, never overwrite his name/price
   if(!navigator.onLine||!pending.length)return;
-  const codes=[...pending];pending=[];
-  for(const code of codes){
+  const items=[...pending];pending=[];
+  for(const item of items){
     try{
-      const d=await fetchJSON(`https://world.openfoodfacts.org/api/v2/product/${code}.json?fields=image_front_small_url`);
+      const d=await fetchJSON(`https://world.openfoodfacts.org/api/v2/product/${item.code}.json?fields=image_front_small_url`);
       const img=d.status===1&&d.product?d.product.image_front_small_url:'';
-      if(img&&catalog[code]){catalog[code].image=img;cart.forEach(i=>{if(i.code===code)i.image=img;});}
-    }catch(e){pending.push(code);}
+      if(img&&catalog[item.code]){catalog[item.code].image=img;cart.forEach(i=>{if(i.code===item.code)i.image=img;});}
+      else if(item.tries<2)pending.push({code:item.code,tries:item.tries+1});
+    }catch(e){if(item.tries<4)pending.push({code:item.code,tries:item.tries+1});}
   }
   render();
 }
 
+let lookupSeq=0;
+function validBarcode(code){
+  if(!/^(\d{8}|\d{12}|\d{13})$/.test(code))return false;
+  const d=[...code].map(Number),check=d.pop();
+  const weights=code.length===13?[1,3]:[3,1];
+  const sum=d.reduce((s,n,i)=>s+n*weights[i%2],0);
+  return (10-(sum%10))%10===check;
+}
 async function lookup(code){
   code=String(code).replace(/\D/g,'');
-  if(code.length<8)return toast('الكود قصير — قرّب الكاميرا من الباركود');
-  currentCode=code;$('code').value=code;
+  if(!validBarcode(code))return toast('الكود ده مش باركود منتج سليم — راجع الرقم أو قرّب الكاميرا');
+  const seq=++lookupSeq;
+  cancelEdit();
+  currentCode=code;currentImage='';$('code').value=code;
+  $('name').value='';$('price').value='';$('qty').value=1;$('priceHint').textContent='';
   const weighed=parseWeighted(code);
   if(weighed){ // price inside the barcode; name must be present before it enters the cart
     const builtinName=BUILTIN_WEIGHED_NAMES[weighed.plu];
     if(builtinName){
       addToCart(builtinName,weighed.price,1,code,'');
+      currentCode='';$('code').value='';
       return toast('⚖️ '+builtinName+' — '+eur(weighed.price)+' (الاسم والسعر من ملصق الوزن)');
     }
     $('name').value='';$('price').value=weighed.price.toFixed(2).replace('.',',');$('qty').value=1;
@@ -434,6 +478,7 @@ async function lookup(code){
   const known=catalog[code];
   if(known){ // fully automatic from the second time on
     addToCart(known.name,known.price,1,code,known.image);
+    currentCode='';currentImage='';$('code').value='';
     return toast('✓ '+known.name+' — '+eur(known.price)+' (من أسعارك المحفوظة، آخر تحديث '+known.updated+')');
   }
   if(!navigator.onLine){ // offline + new product: manual once, remembered forever after
@@ -445,6 +490,7 @@ async function lookup(code){
   let name='',image='';
   const hosts=['world.openfoodfacts.org','world.openproductsfacts.org','world.openbeautyfacts.org'];
   for(const h of hosts){
+    if(seq!==lookupSeq)return;
     try{
       const d=await fetchJSON(`https://${h}/api/v2/product/${code}.json?fields=product_name_it,product_name,brands,quantity,image_front_small_url`);
       if(d.status===1&&d.product){
@@ -455,28 +501,31 @@ async function lookup(code){
       }
     }catch(e){}
   }
+  if(seq!==lookupSeq)return;
   currentImage=image;
   if(name){$('name').value=name;$('status').innerHTML='لقينا المنتج ✓ اكتب سعره من الرف <b>أول مرة بس</b> ودوس +.';}
   else{$('name').value='';$('name').focus();$('status').textContent='المنتج ده مش في قاعدة البيانات العامة — اكتب اسمه مرة واحدة، وبعدها هيتفتكر بالكود.';}
 
   // Suggested price from crowdsourced Open Prices — never trusted as the store price.
   $('priceHint').textContent='';
+  const priceBefore=$('price').value;
   try{
     const d=await fetchJSON(`https://prices.openfoodfacts.org/api/v1/prices?product_code=${code}&size=20`);
     const eurPrices=(d.items||[]).filter(p=>p.currency==='EUR'&&p.price>0).sort((a,b)=>String(b.date).localeCompare(String(a.date)));
-    if(eurPrices.length){
+    if(eurPrices.length&&seq===lookupSeq&&$('price').value===priceBefore){
       const p=eurPrices[0];
       $('price').value=p.price.toFixed(2).replace('.',',');
       $('priceHint').innerHTML='سعر مقترح من مصدر خارجي: <b>'+eur(p.price)+'</b> ('+(p.date||'')+') — ده مش سعر المحل بالضرورة، أكّده من بطاقة الرف قبل الإضافة.';
     }
   }catch(e){}
+  if(seq!==lookupSeq)return;
   $('price').focus();
 }
 $('price').addEventListener('blur',e=>{const v=parseMoney(e.target.value);if(!isNaN(v))e.target.value=v.toFixed(2).replace('.',',');});
 $('lookupBtn').onclick=()=>lookup($('code').value);
 $('code').addEventListener('keydown',e=>{if(e.key==='Enter')lookup($('code').value);});
 
-let stream=null,scanning=false,scanTimer=null;
+let stream=null,scanning=false,scanTimer=null,scanStarting=false,scanSession=0;
 const scanCanvas=document.createElement('canvas');
 async function warmScanner(){ // download the decoder once while online so offline scanning works
   try{if(window.ZXingWASM&&ZXingWASM.prepareZXingModule)await ZXingWASM.prepareZXingModule();}catch(e){}
@@ -484,7 +533,8 @@ async function warmScanner(){ // download the decoder once while online so offli
 if(navigator.onLine)warmScanner();
 
 $('scanBtn').onclick=async()=>{
-  if(scanning){stopScan();return;}
+  if(scanning||scanStarting){stopScan();return;}
+  scanStarting=true;const session=++scanSession;
   if(!window.ZXingWASM)return toast('محرك المسح مش محفوظ لسه — افتح التطبيق مرة واحدة بالنت عشان يجهّز نفسه');
   try{
     stream=await navigator.mediaDevices.getUserMedia({audio:false,video:{
@@ -492,8 +542,11 @@ $('scanBtn').onclick=async()=>{
       width:{ideal:1920},height:{ideal:1080}
     }});
   }catch(e){
+    scanStarting=false;
     return toast('الكاميرا ما فتحتش — اسمح للمتصفح بالكاميرا، ولازم الصفحة تكون على رابط https');
   }
+  scanStarting=false;
+  if(session!==scanSession){stream.getTracks().forEach(t=>t.stop());stream=null;return;}
   const video=$('cam');
   video.srcObject=stream;
   $('reader').style.display='block';
@@ -521,7 +574,7 @@ $('scanBtn').onclick=async()=>{
           tryHarder:true,tryRotate:true,tryInvert:true,tryDownscale:true,maxNumberOfSymbols:1
         });
         const hit=results&&results.find(r=>r.isValid!==false&&/^\d{8,14}$/.test(r.text));
-        if(hit){const code=hit.text;stopScan();if(navigator.vibrate)navigator.vibrate(80);lookup(code);return;}
+        if(hit&&session===scanSession){const code=hit.text;stopScan();if(navigator.vibrate)navigator.vibrate(80);lookup(code);return;}
       }catch(e){}
     }
     if(scanning)scanTimer=setTimeout(tick,110);
@@ -548,6 +601,7 @@ function setupScanTools(track){
   };
 }
 function stopScan(){
+  scanSession++;scanStarting=false;
   scanning=false;clearTimeout(scanTimer);
   if(stream){stream.getTracks().forEach(t=>t.stop());stream=null;}
   $('cam').srcObject=null;$('reader').style.display='none';
@@ -556,7 +610,7 @@ function stopScan(){
 
 $('undoBtn').onclick=()=>{
   if(!undoStack.length)return;
-  cancelEdit();cart=JSON.parse(undoStack.pop());render();toast('رجعنا خطوة لورا ↩️');
+  cancelEdit();const s=JSON.parse(undoStack.pop());cart=s.cart;shoppingList=s.shoppingList;history=s.history;catalog=s.catalog;render();toast('رجعنا خطوة لورا ↩️');
 };
 $('finishBtn').onclick=()=>{
   if(!cart.length)return toast('السلة فاضية — مفيش تسوقة تتحفظ');
@@ -564,8 +618,8 @@ $('finishBtn').onclick=()=>{
   const count=cart.reduce((s,i)=>s+i.qty,0);
   if(!confirm('تنهي التسوقة وتحفظها في التاريخ بمجموع '+eur(total)+'؟'))return;
   snapshot();
-  history.unshift({date:new Date().toISOString().slice(0,10),total:Math.round(total*100)/100,count,
-    items:cart.map(i=>({name:i.name,price:i.price,qty:i.qty}))});
+  history.unshift({date:localDate(),total:Math.round(total*100)/100,count,
+    items:cart.filter(i=>!parseWeighted(i.code)).map(i=>({name:i.name,price:i.price,qty:i.qty}))});
   cancelEdit();cart=[];shoppingList=shoppingList.filter(i=>!i.done);render();
   toast('اتحفظت التسوقة ✓ '+eur(total));
 };
@@ -588,10 +642,12 @@ $('importFile').onchange=async e=>{
   for(const [code,item] of Object.entries(data)){
     const price=item&&parseMoney(item.price);
     const name=item&&typeof item.name==='string'?item.name.trim():'';
-    if(!/^\d{8,14}$/.test(code)||code.startsWith('2')&&code.length===13||!name||!Number.isFinite(price)||price<0){skipped++;continue;} // weighed entries are never imported/stored
-    const incoming={name,price,image:typeof item.image==='string'?item.image:'',updated:typeof item.updated==='string'?item.updated:''};
+    if(!validBarcode(code)||parseWeighted(code)||!name||!Number.isFinite(price)||price<0){skipped++;continue;} // weighed entries are never imported/stored
+    let upd=typeof item.updated==='string'?item.updated:'';
+    if(!/^\d{4}-\d{2}-\d{2}$/.test(upd)||upd>localDate())upd='';
+    const incoming={name,price,image:typeof item.image==='string'?item.image:'',updated:upd};
     const existing=catalog[code];
-    if(existing&&existing.updated&&incoming.updated&&existing.updated>incoming.updated){skipped++;continue;}
+    if(existing&&existing.updated&&(!incoming.updated||existing.updated>incoming.updated)){skipped++;continue;}
     catalog[code]=incoming;
     if(existing)updated++;else added++;
   }
