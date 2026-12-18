@@ -12,6 +12,7 @@
 <link rel="apple-touch-icon" href="icon-192.png">
 <title>Budget Tracker — تطبيق التسوق والميزانية</title>
 <script src="https://cdn.jsdelivr.net/npm/zxing-wasm@2.2.4/dist/iife/reader/index.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/tesseract.js@5/dist/tesseract.min.js"></script>
 <style>
   :root,[data-theme="night"]{--bg:#050b16;--text:#eef4ff;--header-a:#16345c;--header-b:#0b1c33;--header-text:#eef4ff;--store:#8fb0d8;--card:#14243d;--border:#22385c;--input:#0a1830;--input-border:#2a4470;--muted:#9db8dc;--label:#8fb0d8;--accent:#2f7bff;--accent-text:#ffffff;--accent2:#f59e0b;--limit:#5ea8ff;--bar-track:#1c3355;--btn-soft:#1c3355;--btn-soft-text:#cfe2ff;--code-btn-text:#ffffff;--toast-bg:#f59e0b;--toast-text:#1a1200}
   [data-theme="day"]{--bg:#f2f6f4;--text:#10231c;--header-a:#0f766e;--header-b:#134e4a;--header-text:#ffffff;--store:#99f6e4;--card:#ffffff;--border:#d7e3de;--input:#eef4f1;--input-border:#b9cec6;--muted:#52706a;--label:#52706a;--accent:#0f766e;--accent-text:#ffffff;--accent2:#fbbf24;--limit:#5eead4;--bar-track:rgba(255,255,255,.28);--btn-soft:#e2e8f0;--btn-soft-text:#134e4a;--code-btn-text:#134e4a;--toast-bg:#134e4a;--toast-text:#ffffff}
@@ -39,7 +40,7 @@
   .scan.stop{background:#ef4444}
   #reader{position:relative;margin-top:12px;border-radius:14px;overflow:hidden;display:none;background:#000}
   #reader video{width:100%;display:block}
-  #reader .frame{position:absolute;inset:22% 5%;border:3px solid rgba(255,255,255,.9);border-radius:14px;box-shadow:0 0 0 999px rgba(0,0,0,.35);pointer-events:none}
+  #reader .frame{position:absolute;inset:6% 4%;border:3px solid rgba(255,255,255,.9);border-radius:14px;box-shadow:0 0 0 999px rgba(0,0,0,.35);pointer-events:none}
   input[type=text],input[type=number]{width:100%;padding:14px;background:var(--input);border:1px solid var(--input-border);border-radius:12px;color:var(--text);font-size:17px;outline:none}
   input:focus{border-color:var(--accent)}
   .grid{display:grid;grid-template-columns:1fr 90px 56px;gap:10px;margin-top:10px}
@@ -149,12 +150,14 @@
   <section class="card show" data-tab-panel="shop">
     <div class="label">SCANSIONA · امسح الباركود</div>
     <button class="scan" id="scanBtn">📷 امسح كود المنتج</button>
+    <button class="scan" id="labelBtn" style="margin-top:8px;background:var(--btn-soft);color:var(--btn-soft-text)">🏷️ صوّر الملصق كله واقرأ الاسم</button>
+    <input id="labelFile" type="file" accept="image/*" capture="environment" hidden>
     <div id="reader"><video id="cam" playsinline muted></video><div class="frame"></div><div class="scan-tools"><button type="button" id="torchBtn">🔦 فلاش</button><button type="button" id="zoomBtn">🔍 تقريب ×1</button></div></div>
     <div class="code-row">
       <input id="code" type="text" inputmode="numeric" placeholder="أو اكتب رقم الباركود…" dir="ltr">
       <button id="lookupBtn">ابحث</button>
     </div>
-    <div class="hint" id="status">الاسم والصورة بييجوا تلقائياً. السعر: أول مرة بس تكتبه، وبعدها التطبيق بيفتكره للمنتج ده وينزّله لوحده كل مرة.</div>
+    <div class="hint" id="status">امسح الباركود، وللمنتجات الموزونة خلّي الملصق كله باين في الإطار عشان التطبيق يقرأ اسم المنتج المطبوع عليه ويحطه في مكانه. السعر أول مرة بس، وبعدها بيفتكره.</div>
   </section>
 
   <section class="card show" data-tab-panel="shop">
@@ -473,7 +476,9 @@ async function lookup(code){
     $('name').value='';$('price').value=weighed.price.toFixed(2).replace('.',',');$('qty').value=1;
     $('priceHint').innerHTML='⚖️ منتج بالوزن: السعر <b>'+eur(weighed.price)+'</b> اتقرأ من الباركود. اكتب <b>اسم المنتج</b> زي ما هو على الملصق ودوس + — الاسم لازم يظهر في السلة، والمنتج الموزون مش بيتحفظ في الذاكرة.';
     $('status').textContent='ملصق وزن — السعر جاهز، اكتب اسم المنتج عشان يتضاف باسمه.';
-    $('name').focus();return;
+    $('name').focus();
+    if(lastLabelPhoto)fillNameFromLabel(lastLabelPhoto,code);
+    return;
   }
   const known=catalog[code];
   if(known){ // fully automatic from the second time on
@@ -526,6 +531,42 @@ $('lookupBtn').onclick=()=>lookup($('code').value);
 $('code').addEventListener('keydown',e=>{if(e.key==='Enter')lookup($('code').value);});
 
 let stream=null,scanning=false,scanTimer=null,scanStarting=false,scanSession=0;
+let lastLabelPhoto=null,ocrWorker=null;
+function extractLabelName(text){
+  const skip=/coop|filadelfia|peso|prezzo|importo|tara|netto|scadenza|lotto|confezionato|vendita|€|\bkg\b|\bg\b/i;
+  const lines=String(text||'').split(/\n+/).map(s=>s.replace(/[^A-Za-zÀ-ÿ' ]/g,' ').replace(/\s+/g,' ').trim())
+    .filter(s=>s.length>=3&&/[A-Za-zÀ-ÿ]{3}/.test(s)&&!skip.test(s));
+  if(!lines.length)return '';
+  const name=lines.slice(0,2).join(' ');
+  return name.toLowerCase().replace(/(^|\s)\S/g,c=>c.toUpperCase());
+}
+async function readLabelName(photo){
+  if(!window.Tesseract)throw new Error('ocr-not-loaded');
+  if(!ocrWorker)ocrWorker=await Tesseract.createWorker('ita');
+  const {data}=await ocrWorker.recognize(photo);
+  return extractLabelName(data&&data.text);
+}
+async function fillNameFromLabel(photo,code){
+  $('status').textContent='🏷️ بقرأ اسم المنتج من الملصق…';
+  try{
+    const name=await readLabelName(photo);
+    if(code&&currentCode!==code)return;
+    if(name&&!$('name').value.trim()){
+      $('name').value=name;
+      $('status').innerHTML='لقينا الاسم من الملصق ✓ <b>'+esc(name)+'</b> — راجعه ودوس +.';
+      $('priceHint').innerHTML='الاسم اتقرأ من صورة الملصق والسعر من الباركود — راجع الاسم قبل ما تدوس +.';
+    }else if(!name){
+      $('status').textContent='ما قدرتش أقرأ الاسم من الصورة — قرّب الملصق كله في الإطار أو اكتب الاسم من الملصق.';
+    }
+  }catch(e){
+    $('status').textContent='قارئ الملصقات محتاج يتحمّل مرة واحدة بالنت — اكتب الاسم المرة دي وافتح التطبيق بالنت مرة.';
+  }
+}
+$('labelBtn').onclick=()=>$('labelFile').click();
+$('labelFile').onchange=e=>{
+  const f=e.target.files&&e.target.files[0];e.target.value='';
+  if(f)fillNameFromLabel(f,currentCode);
+};
 const scanCanvas=document.createElement('canvas');
 async function warmScanner(){ // download the decoder once while online so offline scanning works
   try{if(window.ZXingWASM&&ZXingWASM.prepareZXingModule)await ZXingWASM.prepareZXingModule();}catch(e){}
@@ -574,7 +615,10 @@ $('scanBtn').onclick=async()=>{
           tryHarder:true,tryRotate:true,tryInvert:true,tryDownscale:true,maxNumberOfSymbols:1
         });
         const hit=results&&results.find(r=>r.isValid!==false&&/^\d{8,14}$/.test(r.text));
-        if(hit&&session===scanSession){const code=hit.text;stopScan();if(navigator.vibrate)navigator.vibrate(80);lookup(code);return;}
+        if(hit&&session===scanSession){const code=hit.text;
+          try{const pc=document.createElement('canvas');pc.width=video.videoWidth;pc.height=video.videoHeight;
+            pc.getContext('2d').drawImage(video,0,0);lastLabelPhoto=pc;}catch(e){lastLabelPhoto=null;}
+          stopScan();if(navigator.vibrate)navigator.vibrate(80);lookup(code);return;}
       }catch(e){}
     }
     if(scanning)scanTimer=setTimeout(tick,110);
