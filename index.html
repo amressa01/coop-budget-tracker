@@ -118,6 +118,8 @@
   <div class="actions">
     <button id="clearCart">🧾 سلة تسوق جديدة (مسح القائمة الحالية)</button>
     <button id="exportBtn">⬇️ نسخة من أسعارك</button>
+    <button id="importBtn">⬆️ استرجع أسعارك من نسخة</button>
+    <input id="importFile" type="file" accept="application/json,.json" hidden>
   </div>
   <p class="hint">أسعارك المحفوظة: <b id="catalogCount">0</b> منتج. بتتحفظ على موبايلك، فالمرة الجاية المسح بينزّل الاسم والسعر مع بعض فوراً. لو السعر اتغيّر أو فيه عرض، عدّله قبل ما تدوس + وهيتحدّث المحفوظ.</p>
 </main>
@@ -126,6 +128,7 @@
 <script>
 const $=id=>document.getElementById(id);
 const eur=n=>'€'+n.toFixed(2);
+const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 function parseMoney(v){
   if(typeof v==='number')return v;
   const s=String(v||'').trim()
@@ -138,7 +141,7 @@ let cart=JSON.parse(localStorage.getItem('bt_cart')||'[]');
 let catalog=JSON.parse(localStorage.getItem('bt_catalog')||'{}'); // barcode -> {name,price,image,updated}
 let limit=parseMoney(localStorage.getItem('bt_limit')||'100');if(isNaN(limit))limit=100;
 let currentCode='', currentImage='';
-let editingIndex=-1;
+let editingItem=null;
 let pending=JSON.parse(localStorage.getItem('bt_pending')||'[]'); // barcodes added offline, to enrich when back online
 $('limit').value=limit;
 
@@ -165,8 +168,8 @@ function render(){
   $('catalogCount').textContent=Object.keys(catalog).length;
   $('list').innerHTML=cart.length?cart.map((i,idx)=>`
     <div class="item">
-      ${i.image?`<img src="${i.image}" alt="">`:''}
-      <div class="info"><div class="name">${i.name}</div>
+      ${i.image?`<img src="${esc(i.image)}" alt="">`:''}
+      <div class="info"><div class="name">${esc(i.name)}</div>
       <div class="sub">${eur(i.price)} × ${i.qty} = ${eur(i.price*i.qty)}</div></div>
       <div class="qty"><button onclick="chg(${idx},-1)">−</button><span>${i.qty}</span><button onclick="chg(${idx},1)">+</button></div>
       <button class="edit" onclick="editItem(${idx})" aria-label="تعديل السعر">✏️</button>
@@ -175,28 +178,36 @@ function render(){
     :'<div class="empty">السلة فاضية.<br>امسح أول منتج وابدأ 👆</div>';
   save();
 }
-window.chg=(idx,d)=>{cart[idx].qty+=d;if(cart[idx].qty<1)cart.splice(idx,1);render();};
-window.del=idx=>{if(editingIndex===idx)cancelEdit();cart.splice(idx,1);render();};
+window.chg=(idx,d)=>{const i=cart[idx];if(!i)return;i.qty+=d;if(i.qty<1){if(editingItem===i)cancelEdit();cart.splice(idx,1);}render();};
+window.del=idx=>{if(editingItem===cart[idx])cancelEdit();cart.splice(idx,1);render();};
 window.editItem=idx=>{
   const i=cart[idx];if(!i)return;
-  editingIndex=idx;currentCode=i.code||'';currentImage=i.image||'';
+  editingItem=i;currentCode=i.code||'';currentImage=i.image||'';
   $('name').value=i.name;$('price').value=i.price.toFixed(2).replace('.',',');$('qty').value=i.qty;
   $('addBtn').textContent='✓';$('cancelEdit').style.display='block';
-  $('priceHint').innerHTML='بتعدّل <b>'+i.name+'</b> — غيّر السعر ودوس ✓، والسعر الجديد هيتحفظ للمنتج ده بعد كده.';
+  $('priceHint').innerHTML='بتعدّل <b>'+esc(i.name)+'</b> — غيّر السعر ودوس ✓، والسعر الجديد هيتحفظ للمنتج ده بعد كده.';
   $('name').scrollIntoView({behavior:'smooth',block:'center'});$('price').focus();$('price').select();
 };
 function cancelEdit(){
-  editingIndex=-1;currentCode='';currentImage='';
+  editingItem=null;currentCode='';currentImage='';
   $('name').value='';$('price').value='';$('qty').value=1;$('priceHint').textContent='';
   $('addBtn').textContent='+';$('cancelEdit').style.display='none';
 }
 $('cancelEdit').onclick=cancelEdit;
 $('limit').addEventListener('change',e=>{const v=parseMoney(e.target.value);limit=isNaN(v)?0:v;e.target.value=String(limit).replace('.',',');render();});
 
+// Coop weighed labels: EAN-13 starting with 2 = 2 + item code (6) + total price in cents (5) + check digit.
+// e.g. Ricotta label 2160561003051 -> item 160561, price 00305 = €3.05 (0.442kg x €6.90/kg).
+function parseWeighted(code){
+  const m=/^2(\d{6})(\d{5})\d$/.exec(String(code||''));
+  if(!m)return null;
+  return {key:'w:'+m[1],plu:m[1],price:parseInt(m[2],10)/100};
+}
+function catalogKey(code){const w=parseWeighted(code);return w?w.key:code;}
 function addToCart(name,price,qty,code,image){
   const found=cart.find(i=>(code&&i.code===code)||(!code&&i.name===name&&i.price===price));
   if(found)found.qty+=qty;else cart.unshift({name,price,qty,code:code||'',image:image||''});
-  if(code)catalog[code]={name,price,image:image||'',updated:new Date().toISOString().slice(0,10)};
+  if(code)catalog[catalogKey(code)]={name,price,image:image||'',updated:new Date().toISOString().slice(0,10)};
   render();
 }
 
@@ -204,15 +215,15 @@ $('addBtn').onclick=()=>{
   const name=$('name').value.trim(),price=parseMoney($('price').value),qty=Math.max(1,parseInt($('qty').value)||1);
   if(!name)return toast('اكتب اسم المنتج أو امسح الكود الأول');
   if(!(price>=0)||isNaN(price))return toast('اكتب السعر من بطاقة الرف — أول مرة بس، وبعدها هيفتكره');
-  if(editingIndex>=0&&cart[editingIndex]){
-    const i=cart[editingIndex];
+  if(editingItem&&cart.includes(editingItem)){
+    const i=editingItem;
     i.name=name;i.price=price;i.qty=qty;
-    if(i.code)catalog[i.code]={name,price,image:i.image||'',updated:new Date().toISOString().slice(0,10)};
+    if(i.code)catalog[catalogKey(i.code)]={name,price,image:i.image||'',updated:new Date().toISOString().slice(0,10)};
     render();toast('اتصلّح: '+name+' — '+eur(price)+(i.code?' · والسعر المحفوظ اتحدّث ✓':''));
     cancelEdit();return;
   }
   addToCart(name,price,qty,currentCode,currentImage);
-  if(currentCode&&!navigator.onLine&&!pending.includes(currentCode)){pending.push(currentCode);save();}
+  if(currentCode&&!parseWeighted(currentCode)&&!navigator.onLine&&!pending.includes(currentCode)){pending.push(currentCode);save();}
   toast('اتضاف: '+name+' — '+eur(price)+(currentCode?' · السعر اتحفظ للمرة الجاية ✓':''));
   $('name').value='';$('price').value='';$('qty').value=1;$('code').value='';currentCode='';currentImage='';$('priceHint').textContent='';
 };
@@ -239,6 +250,18 @@ async function lookup(code){
   code=String(code).replace(/\D/g,'');
   if(code.length<8)return toast('الكود قصير — قرّب الكاميرا من الباركود');
   currentCode=code;$('code').value=code;
+  const weighed=parseWeighted(code);
+  if(weighed){ // price is inside the barcode itself — works fully offline
+    const knownW=catalog[weighed.key];
+    if(knownW){
+      addToCart(knownW.name,weighed.price,1,code,knownW.image);
+      return toast('⚖️ '+knownW.name+' — '+eur(weighed.price)+' (السعر من ملصق الوزن نفسه)');
+    }
+    $('name').value='';$('price').value=weighed.price.toFixed(2).replace('.',',');$('qty').value=1;
+    $('priceHint').innerHTML='⚖️ منتج بالوزن: السعر <b>'+eur(weighed.price)+'</b> اتقرأ من الباركود نفسه. اكتب اسم المنتج مرة واحدة بس ودوس +، وبعدها أي وزن منه هيتضاف لوحده بسعره.';
+    $('status').textContent='ملصق وزن من Coop — السعر جاهز، ناقص الاسم أول مرة بس.';
+    $('name').focus();return;
+  }
   const known=catalog[code];
   if(known){ // fully automatic from the second time on
     addToCart(known.name,known.price,1,code,known.image);
@@ -342,10 +365,32 @@ function stopScan(){
   $('scanBtn').textContent='📷 امسح كود المنتج';$('scanBtn').classList.remove('stop');
 }
 
-$('clearCart').onclick=()=>{if(confirm('تبدأ سلة تسوق جديدة؟ أسعارك المحفوظة هتفضل زي ما هي.')){cart=[];render();}};
+$('clearCart').onclick=()=>{if(confirm('تبدأ سلة تسوق جديدة؟ أسعارك المحفوظة هتفضل زي ما هي.')){cancelEdit();cart=[];render();}};
 $('exportBtn').onclick=()=>{
   const blob=new Blob([JSON.stringify(catalog,null,2)],{type:'application/json'});
   const a=document.createElement('a');a.href=URL.createObjectURL(blob);a.download='coop-filadelfia-prices.json';a.click();
+  setTimeout(()=>URL.revokeObjectURL(a.href),4000);
+};
+$('importBtn').onclick=()=>$('importFile').click();
+$('importFile').onchange=async e=>{
+  const file=e.target.files&&e.target.files[0];e.target.value='';
+  if(!file)return;
+  let data;
+  try{data=JSON.parse(await file.text());}catch(err){return toast('الملف ده مش نسخة أسعار سليمة');}
+  if(!data||typeof data!=='object'||Array.isArray(data))return toast('الملف ده مش نسخة أسعار سليمة');
+  let added=0,updated=0,skipped=0;
+  for(const [code,item] of Object.entries(data)){
+    const price=item&&parseMoney(item.price);
+    const name=item&&typeof item.name==='string'?item.name.trim():'';
+    if(!/^\d{8,14}$/.test(code)||!name||!Number.isFinite(price)||price<0){skipped++;continue;}
+    const incoming={name,price,image:typeof item.image==='string'?item.image:'',updated:typeof item.updated==='string'?item.updated:''};
+    const existing=catalog[code];
+    if(existing&&existing.updated&&incoming.updated&&existing.updated>incoming.updated){skipped++;continue;}
+    catalog[code]=incoming;
+    if(existing)updated++;else added++;
+  }
+  render();
+  toast(added+updated?`استرجعنا أسعارك ✓ ${added} منتج جديد و${updated} تحديث`:'ما لقيناش أسعار جديدة في الملف ده');
 };
 const THEME_COLORS={night:'#0b1626',day:'#134e4a',coop:'#7f1d1d'};
 function applyTheme(name){
