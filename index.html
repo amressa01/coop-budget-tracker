@@ -186,16 +186,11 @@
   </section>
 
   <section class="card" data-tab-panel="prices">
-    <div class="label">أسعارك المحفوظة · ابحث وعدّل</div>
+    <div class="label">المنتجات المحفوظة في الذاكرة · ابحث وعدّل</div>
     <input id="catalogSearch" type="text" placeholder="ابحث باسم المنتج…">
     <div id="catalogList"></div>
   </section>
 
-  <section class="card" data-tab-panel="prices">
-    <div class="label">تاريخ التسوقات</div>
-    <div class="hint" id="monthTotal" style="margin-top:0"></div>
-    <div id="historyList"></div>
-  </section>
 
   <div class="actions show" data-tab-panel="shop">
     <button id="finishBtn">✅ إنهاء التسوقة وحفظها</button>
@@ -204,6 +199,7 @@
     <button id="importBtn">⬆️ استرجع أسعارك من نسخة</button>
     <input id="importFile" type="file" accept="application/json,.json" hidden>
   </div>
+  <p class="hint show" data-tab-panel="shop" style="text-align:center;font-size:15px">💾 منتجاتك المحفوظة في الذاكرة: <b id="catalogCountShop">0</b> منتج</p>
   <p class="hint" data-tab-panel="prices">منتجاتك المحفوظة: <b id="catalogCount">0</b> منتج على موبايلك. اللي بالقطعة بينزل اسمه وسعره مع بعض، والموزون بينزل اسمه وسعره من ملصق الوزن كل مرة. لو سعر منتج اتغيّر أو فيه عرض، عدّله قبل ما تدوس + وهيتحدّث المحفوظ.</p>
 </main>
 <div id="toast"></div>
@@ -279,7 +275,7 @@ function render(){
   $('remain').classList.toggle('over',left<0);
   $('bar').classList.toggle('over',left<0);
   $('barFill').style.width=Math.min(100,limit>0?total/limit*100:0)+'%';
-  $('catalogCount').textContent=Object.keys(catalog).length;
+  $('catalogCount').textContent=Object.keys(catalog).length;$('catalogCountShop').textContent=Object.keys(catalog).length;
   $('list').innerHTML=cart.length?cart.map((i,idx)=>`
     <div class="item">
       ${i.image?`<img src="${esc(i.image)}" alt="">`:''}
@@ -291,7 +287,7 @@ function render(){
     </div>`).join('')
     :'<div class="empty">السلة فاضية.<br>امسح أول منتج وابدأ 👆</div>';
   $('undoBtn').disabled=!undoStack.length;
-  renderShopping();renderCatalog();renderHistory();renderBadges();
+  renderShopping();renderCatalog();renderBadges();
   save();
 }
 function renderShopping(){
@@ -660,12 +656,12 @@ $('finishBtn').onclick=()=>{
   if(!cart.length)return toast('السلة فاضية — مفيش تسوقة تتحفظ');
   const total=cart.reduce((s,i)=>s+i.price*i.qty,0);
   const count=cart.reduce((s,i)=>s+i.qty,0);
-  if(!confirm('تنهي التسوقة وتحفظها في التاريخ بمجموع '+eur(total)+'؟'))return;
+  if(!confirm('تنهي التسوقة بمجموع '+eur(total)+' وتبدأ سلة جديدة؟'))return;
   snapshot();
   history.unshift({date:localDate(),total:Math.round(total*100)/100,count,
     items:cart.filter(i=>!parseWeighted(i.code)).map(i=>({name:i.name,price:i.price,qty:i.qty}))});
   cancelEdit();cart=[];shoppingList=shoppingList.filter(i=>!i.done);render();
-  toast('اتحفظت التسوقة ✓ '+eur(total));
+  toast('خلصت التسوقة ✓ '+eur(total));
 };
 $('clearCart').onclick=()=>{if(confirm('تبدأ سلة جديدة من غير حفظ؟ أسعارك المحفوظة وقائمتك هيفضلوا زي ما هم.')){snapshot();cancelEdit();cart=[];render();}};
 $('exportBtn').onclick=()=>{
