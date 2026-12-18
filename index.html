@@ -10,7 +10,7 @@
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="apple-touch-icon" href="icon-192.png">
 <title>Budget Tracker — Coop Filadelfia</title>
-<script src="https://unpkg.com/html5-qrcode@2.3.8/html5-qrcode.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/zxing-wasm@2.2.4/dist/iife/reader/index.js"></script>
 <style>
   *{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
   body{margin:0;font-family:-apple-system,system-ui,"Segoe UI",Tahoma,sans-serif;background:#050b16;color:#eef4ff;padding-bottom:env(safe-area-inset-bottom)}
@@ -33,8 +33,9 @@
   button{font:inherit;border:0;border-radius:14px;cursor:pointer}
   .scan{width:100%;padding:18px;background:#2f7bff;color:#fff;font-size:20px;font-weight:800}
   .scan.stop{background:#ef4444}
-  #reader{margin-top:12px;border-radius:14px;overflow:hidden;display:none}
-  #reader video{width:100%!important}
+  #reader{position:relative;margin-top:12px;border-radius:14px;overflow:hidden;display:none;background:#000}
+  #reader video{width:100%;display:block}
+  #reader .frame{position:absolute;inset:22% 5%;border:3px solid rgba(255,255,255,.9);border-radius:14px;box-shadow:0 0 0 999px rgba(0,0,0,.35);pointer-events:none}
   input[type=text],input[type=number]{width:100%;padding:14px;background:#0a1830;border:1px solid #2a4470;border-radius:12px;color:#fff;font-size:17px;outline:none}
   input:focus{border-color:#2f7bff}
   .grid{display:grid;grid-template-columns:1fr 90px 56px;gap:10px;margin-top:10px}
@@ -75,7 +76,7 @@
   <section class="card">
     <div class="label">SCANSIONA · امسح الباركود</div>
     <button class="scan" id="scanBtn">📷 امسح كود المنتج</button>
-    <div id="reader"></div>
+    <div id="reader"><video id="cam" playsinline muted></video><div class="frame"></div></div>
     <div class="code-row">
       <input id="code" type="text" inputmode="numeric" placeholder="أو اكتب رقم الباركود…" dir="ltr">
       <button id="lookupBtn">ابحث</button>
@@ -233,27 +234,61 @@ async function lookup(code){
 $('lookupBtn').onclick=()=>lookup($('code').value);
 $('code').addEventListener('keydown',e=>{if(e.key==='Enter')lookup($('code').value);});
 
-let scanner=null,scanning=false;
+let stream=null,scanning=false,scanTimer=null;
+const scanCanvas=document.createElement('canvas');
+async function warmScanner(){ // download the decoder once while online so offline scanning works
+  try{if(window.ZXingWASM&&ZXingWASM.prepareZXingModule)await ZXingWASM.prepareZXingModule();}catch(e){}
+}
+if(navigator.onLine)warmScanner();
+
 $('scanBtn').onclick=async()=>{
-  if(scanning){await stopScan();return;}
-  if(typeof Html5Qrcode==='undefined')return toast('مكتبة المسح مش محفوظة لسه — افتح التطبيق مرة واحدة بالنت عشان يجهّز نفسه للأوفلاين');
-  $('reader').style.display='block';
-  scanner=new Html5Qrcode('reader');
+  if(scanning){stopScan();return;}
+  if(!window.ZXingWASM)return toast('محرك المسح مش محفوظ لسه — افتح التطبيق مرة واحدة بالنت عشان يجهّز نفسه');
   try{
-    await scanner.start({facingMode:'environment'},
-      {fps:12,qrbox:{width:280,height:160},
-       formatsToSupport:[Html5QrcodeSupportedFormats.EAN_13,Html5QrcodeSupportedFormats.EAN_8,Html5QrcodeSupportedFormats.UPC_A,Html5QrcodeSupportedFormats.UPC_E,Html5QrcodeSupportedFormats.CODE_128]},
-      async decoded=>{await stopScan();lookup(decoded);},
-      ()=>{});
-    scanning=true;$('scanBtn').textContent='⏹ وقّف الكاميرا';$('scanBtn').classList.add('stop');
+    stream=await navigator.mediaDevices.getUserMedia({audio:false,video:{
+      facingMode:{ideal:'environment'},
+      width:{ideal:1920},height:{ideal:1080}
+    }});
   }catch(e){
-    $('reader').style.display='none';
-    toast('الكاميرا ما فتحتش — اسمح للمتصفح بالكاميرا، ولازم الصفحة تكون على رابط https');
+    return toast('الكاميرا ما فتحتش — اسمح للمتصفح بالكاميرا، ولازم الصفحة تكون على رابط https');
   }
+  const video=$('cam');
+  video.srcObject=stream;
+  $('reader').style.display='block';
+  try{await video.play();}catch(e){}
+  const track=stream.getVideoTracks()[0];
+  try{await track.applyConstraints({advanced:[{focusMode:'continuous'}]});}catch(e){}
+  scanning=true;$('scanBtn').textContent='⏹ وقّف الكاميرا';$('scanBtn').classList.add('stop');
+  $('status').textContent='قرّب الباركود جوّه الإطار وثبّت إيدك ثانية…';
+  const ctx=scanCanvas.getContext('2d',{willReadFrequently:true});
+  const tick=async()=>{
+    if(!scanning)return;
+    if(video.readyState>=2&&video.videoWidth){
+      // Decode only the centre band where the user aims, at full sharpness.
+      const vw=video.videoWidth,vh=video.videoHeight;
+      const cw=Math.round(vw*0.92),ch=Math.round(vh*0.5);
+      const sx=Math.round((vw-cw)/2),sy=Math.round((vh-ch)/2);
+      const scale=Math.min(1,1280/cw);
+      scanCanvas.width=Math.round(cw*scale);scanCanvas.height=Math.round(ch*scale);
+      ctx.drawImage(video,sx,sy,cw,ch,0,0,scanCanvas.width,scanCanvas.height);
+      try{
+        const frame=ctx.getImageData(0,0,scanCanvas.width,scanCanvas.height);
+        const results=await ZXingWASM.readBarcodes(frame,{
+          formats:['EAN-13','EAN-8','UPC-A','UPC-E','Code128'],
+          tryHarder:true,tryRotate:true,tryInvert:true,tryDownscale:true,maxNumberOfSymbols:1
+        });
+        const hit=results&&results.find(r=>r.isValid!==false&&/^\d{8,14}$/.test(r.text));
+        if(hit){const code=hit.text;stopScan();if(navigator.vibrate)navigator.vibrate(80);lookup(code);return;}
+      }catch(e){}
+    }
+    if(scanning)scanTimer=setTimeout(tick,110);
+  };
+  tick();
 };
-async function stopScan(){
-  if(scanner){try{await scanner.stop();await scanner.clear();}catch(e){}scanner=null;}
-  scanning=false;$('reader').style.display='none';
+function stopScan(){
+  scanning=false;clearTimeout(scanTimer);
+  if(stream){stream.getTracks().forEach(t=>t.stop());stream=null;}
+  $('cam').srcObject=null;$('reader').style.display='none';
   $('scanBtn').textContent='📷 امسح كود المنتج';$('scanBtn').classList.remove('stop');
 }
 
