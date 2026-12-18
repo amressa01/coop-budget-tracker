@@ -138,7 +138,7 @@
     <button id="importBtn">⬆️ استرجع أسعارك من نسخة</button>
     <input id="importFile" type="file" accept="application/json,.json" hidden>
   </div>
-  <p class="hint">أسعارك المحفوظة: <b id="catalogCount">0</b> منتج. بتتحفظ على موبايلك، فالمرة الجاية المسح بينزّل الاسم والسعر مع بعض فوراً. لو السعر اتغيّر أو فيه عرض، عدّله قبل ما تدوس + وهيتحدّث المحفوظ.</p>
+  <p class="hint">منتجاتك المحفوظة: <b id="catalogCount">0</b> منتج على موبايلك. اللي بالقطعة بينزل اسمه وسعره مع بعض، والموزون بينزل اسمه وسعره من ملصق الوزن كل مرة. لو سعر منتج اتغيّر أو فيه عرض، عدّله قبل ما تدوس + وهيتحدّث المحفوظ.</p>
 </main>
 <div id="toast"></div>
 
@@ -155,7 +155,9 @@ function parseMoney(v){
   return parseFloat(s);
 }
 let cart=JSON.parse(localStorage.getItem('bt_cart')||'[]');
-let catalog=JSON.parse(localStorage.getItem('bt_catalog')||'{}'); // barcode -> {name,price,image,updated}
+let catalog=JSON.parse(localStorage.getItem('bt_catalog')||'{}'); // barcode -> {name,price,image,updated}. Weighed products are NEVER stored here.
+// Migration: earlier versions stored weighed entries — purge them completely, as agreed.
+for(const k of Object.keys(catalog))if(k.startsWith('w:'))delete catalog[k];
 let limit=parseMoney(localStorage.getItem('bt_limit')||'100');if(isNaN(limit))limit=100;
 let currentCode='', currentImage='';
 let editingItem=null;
@@ -221,10 +223,15 @@ function parseWeighted(code){
   return {key:'w:'+m[1],plu:m[1],price:parseInt(m[2],10)/100};
 }
 function catalogKey(code){const w=parseWeighted(code);return w?w.key:code;}
+const BUILTIN_WEIGHED_NAMES={'160561':'Ricotta in bicchiere'}; // names printed on Coop labels Amr showed us; not user memory
+function remember(code,name,price,image){
+  if(!code||parseWeighted(code))return; // weighed: nothing is remembered — name comes from the label/builtin, price from the barcode
+  catalog[code]={name,price,image:image||'',updated:new Date().toISOString().slice(0,10)};
+}
 function addToCart(name,price,qty,code,image){
   const found=cart.find(i=>(code&&i.code===code)||(!code&&i.name===name&&i.price===price));
   if(found)found.qty+=qty;else cart.unshift({name,price,qty,code:code||'',image:image||''});
-  if(code)catalog[catalogKey(code)]={name,price,image:image||'',updated:new Date().toISOString().slice(0,10)};
+  remember(code,name,price,image);
   render();
 }
 
@@ -235,13 +242,13 @@ $('addBtn').onclick=()=>{
   if(editingItem&&cart.includes(editingItem)){
     const i=editingItem;
     i.name=name;i.price=price;i.qty=qty;
-    if(i.code)catalog[catalogKey(i.code)]={name,price,image:i.image||'',updated:new Date().toISOString().slice(0,10)};
-    render();toast('اتصلّح: '+name+' — '+eur(price)+(i.code?' · والسعر المحفوظ اتحدّث ✓':''));
+    remember(i.code,name,price,i.image);
+    render();toast('اتصلّح: '+name+' — '+eur(price)+(i.code&&!parseWeighted(i.code)?' · والسعر المحفوظ اتحدّث ✓':''));
     cancelEdit();return;
   }
   addToCart(name,price,qty,currentCode,currentImage);
   if(currentCode&&!parseWeighted(currentCode)&&!navigator.onLine&&!pending.includes(currentCode)){pending.push(currentCode);save();}
-  toast('اتضاف: '+name+' — '+eur(price)+(currentCode?' · السعر اتحفظ للمرة الجاية ✓':''));
+  toast('اتضاف: '+name+' — '+eur(price)+(currentCode&&!parseWeighted(currentCode)?' · السعر اتحفظ للمرة الجاية ✓':''));
   $('name').value='';$('price').value='';$('qty').value=1;$('code').value='';currentCode='';currentImage='';$('priceHint').textContent='';
 };
 
@@ -268,15 +275,15 @@ async function lookup(code){
   if(code.length<8)return toast('الكود قصير — قرّب الكاميرا من الباركود');
   currentCode=code;$('code').value=code;
   const weighed=parseWeighted(code);
-  if(weighed){ // price is inside the barcode itself — works fully offline
-    const knownW=catalog[weighed.key];
-    if(knownW){
-      addToCart(knownW.name,weighed.price,1,code,knownW.image);
-      return toast('⚖️ '+knownW.name+' — '+eur(weighed.price)+' (السعر من ملصق الوزن نفسه)');
+  if(weighed){ // price inside the barcode; name must be present before it enters the cart
+    const builtinName=BUILTIN_WEIGHED_NAMES[weighed.plu];
+    if(builtinName){
+      addToCart(builtinName,weighed.price,1,code,'');
+      return toast('⚖️ '+builtinName+' — '+eur(weighed.price)+' (الاسم والسعر من ملصق الوزن)');
     }
     $('name').value='';$('price').value=weighed.price.toFixed(2).replace('.',',');$('qty').value=1;
-    $('priceHint').innerHTML='⚖️ منتج بالوزن: السعر <b>'+eur(weighed.price)+'</b> اتقرأ من الباركود نفسه. اكتب اسم المنتج مرة واحدة بس ودوس +، وبعدها أي وزن منه هيتضاف لوحده بسعره.';
-    $('status').textContent='ملصق وزن من Coop — السعر جاهز، ناقص الاسم أول مرة بس.';
+    $('priceHint').innerHTML='⚖️ منتج بالوزن: السعر <b>'+eur(weighed.price)+'</b> اتقرأ من الباركود. اكتب <b>اسم المنتج</b> زي ما هو على الملصق ودوس + — الاسم لازم يظهر في السلة، والمنتج الموزون مش بيتحفظ في الذاكرة.';
+    $('status').textContent='ملصق وزن — السعر جاهز، اكتب اسم المنتج عشان يتضاف باسمه.';
     $('name').focus();return;
   }
   const known=catalog[code];
@@ -384,7 +391,9 @@ function stopScan(){
 
 $('clearCart').onclick=()=>{if(confirm('تبدأ سلة تسوق جديدة؟ أسعارك المحفوظة هتفضل زي ما هي.')){cancelEdit();cart=[];render();}};
 $('exportBtn').onclick=()=>{
-  const blob=new Blob([JSON.stringify(catalog,null,2)],{type:'application/json'});
+  const out={};
+  for(const [code,item] of Object.entries(catalog))if(!code.startsWith('w:'))out[code]=item; // weighed never stored/exported
+  const blob=new Blob([JSON.stringify(out,null,2)],{type:'application/json'});
   const a=document.createElement('a');a.href=URL.createObjectURL(blob);a.download='coop-filadelfia-prices.json';a.click();
   setTimeout(()=>URL.revokeObjectURL(a.href),4000);
 };
@@ -399,7 +408,7 @@ $('importFile').onchange=async e=>{
   for(const [code,item] of Object.entries(data)){
     const price=item&&parseMoney(item.price);
     const name=item&&typeof item.name==='string'?item.name.trim():'';
-    if(!/^\d{8,14}$/.test(code)||!name||!Number.isFinite(price)||price<0){skipped++;continue;}
+    if(!/^\d{8,14}$/.test(code)||code.startsWith('2')&&code.length===13||!name||!Number.isFinite(price)||price<0){skipped++;continue;} // weighed entries are never imported/stored
     const incoming={name,price,image:typeof item.image==='string'?item.image:'',updated:typeof item.updated==='string'?item.updated:''};
     const existing=catalog[code];
     if(existing&&existing.updated&&incoming.updated&&existing.updated>incoming.updated){skipped++;continue;}
